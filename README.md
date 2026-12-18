@@ -4,7 +4,7 @@ Production log for Sognare chocolates: product, manufacturing date, tempering da
 
 ## Install it
 
-Open the site in Chrome or Edge (computer) or Chrome/Safari (phone), then choose **Install app** or **Add to Home Screen**. It opens like a normal app and works without internet after the first visit.
+Open https://logbook.sognarechocolates.com in Chrome or Edge (computer) or Chrome/Safari (phone), then choose **Install app** or **Add to Home Screen**. It opens like a normal app and works without internet after the first visit.
 
 ## Lot no. and expiry
 
@@ -40,7 +40,16 @@ Made 12/15/2026 and tempered 12/18/2026 gives **L-21561227**:
 
 ## Where the data is
 
-Entries are saved on the device the app is used on, not on GitHub and not online. Clearing the browser's site data or uninstalling the app deletes them. The Back up button turns dark when a backup is due (every 7 days): save the file to Google Drive.
+Entries are always saved on the device first, so the app works without internet.
+
+**Sync:** press **Sync** and sign in with a staff account. Entries, saved signatures and product presets then sync through the Sognare Supabase project (tables `lb_entries`, `lb_people`, `lb_products`) with every other signed-in tablet or phone, every 30 seconds and right after each change. Offline changes wait and go up when the device is back online. If two devices change the same entry, the later change wins. Deleted entries are marked deleted, never erased, so the delete reaches every device.
+
+Only accounts listed in `lb_members` can read or write the log. To add a staff account: Supabase dashboard, Authentication, Users, Add user (tick auto-confirm), then in the SQL editor run
+`insert into public.lb_members (user_id, name) select id, 'Name' from auth.users where email = 'their@email';`
+
+The database setup is in `supabase/logbook.sql`. Public sign-ups are switched off in the project.
+
+The Back up button still turns dark when a backup is due (every 7 days).
 
 ## Updating the app
 

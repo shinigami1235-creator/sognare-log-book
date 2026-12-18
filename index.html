@@ -56,7 +56,7 @@
 
   label { display: block; font-size: 13px; font-weight: 600; color: var(--cocoa); margin: 12px 0 4px; }
   label:first-of-type { margin-top: 0; }
-  input[type=text], input[type=date], input[type=search], input[type=password], select {
+  input[type=text], input[type=date], input[type=search], input[type=password], input[type=email], select {
     width: 100%; padding: 9px 10px; font: inherit; font-size: 16px; color: inherit; min-height: 42px;
     border: 1px solid #cdbfae; border-radius: 4px; background: #fff;
   }
@@ -208,6 +208,7 @@
   <span class="sync" id="sync">Opening…</span>
   <span class="filestat" id="filestat"></span>
   <div class="tools">
+    <button type="button" id="btn-sync">Sync</button>
     <button type="button" id="btn-file">Log file</button>
     <button type="button" id="btn-people">Signatures</button>
     <button type="button" id="btn-print">Print</button>
@@ -345,6 +346,24 @@
   </form>
 </dialog>
 
+<dialog id="sync-dialog">
+  <form id="sync-form">
+    <h3>Sync between devices</h3>
+    <p class="sub" id="sync-sub"></p>
+    <div id="sync-in">
+      <label for="sync-email">Email</label>
+      <input type="email" id="sync-email" autocomplete="username">
+      <label for="sync-pass">Password</label>
+      <input type="password" id="sync-pass" autocomplete="current-password">
+    </div>
+    <div class="form-actions">
+      <button type="submit" class="primary" id="sync-go">Sign in</button>
+      <button type="button" id="sync-out" hidden>Sign out</button>
+      <button type="button" id="sync-close">Close</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="ask-dialog">
   <form method="dialog">
     <h3 id="ask-title">Are you sure?</h3>
@@ -429,20 +448,38 @@ function tx(mode, fn, storeName = STORE) {
     t.onerror = () => reject(t.error);
   });
 }
+// Entries are never removed from this device's database: a delete marks them, so the mark can sync to other devices.
 const localStore = {
   kind: "local",
-  all: () => tx("readonly", s => s.getAll()),
-  put: e => tx("readwrite", s => s.put(e)),
-  del: id => tx("readwrite", s => s.delete(id))
+  all: async () => (await tx("readonly", s => s.getAll())).filter(e => !e.deleted),
+  allRaw: () => tx("readonly", s => s.getAll()),
+  get: id => tx("readonly", s => s.get(id)),
+  putRaw: e => tx("readwrite", s => s.put(e)),
+  put: async e => { e.dirty = true; await tx("readwrite", s => s.put(e)); Sync.soon(); },
+  del: async id => {
+    const e = await localStore.get(id);
+    if (!e) return;
+    e.deleted = true;
+    e.updatedAt = new Date().toISOString();
+    await localStore.put(e);
+  }
 };
 
 // Online: entries live in the artifact's shared database, one document per entry,
 // so the phone and the computer see the same log, live.
 let cloud = null;
 const peopleDB = {
-  all: () => db ? tx("readonly", s => s.getAll(), "people") : Promise.resolve([]),
-  put: p => tx("readwrite", s => s.put(p), "people"),
-  del: id => tx("readwrite", s => s.delete(id), "people")
+  all: async () => db ? (await tx("readonly", s => s.getAll(), "people")).filter(p => !p.deleted) : [],
+  allRaw: () => db ? tx("readonly", s => s.getAll(), "people") : Promise.resolve([]),
+  get: id => tx("readonly", s => s.get(id), "people"),
+  putRaw: p => tx("readwrite", s => s.put(p), "people"),
+  put: async p => { p.updatedAt = new Date().toISOString(); p.dirty = true; await tx("readwrite", s => s.put(p), "people"); Sync.soon(); },
+  del: async id => {
+    const p = await peopleDB.get(id);
+    if (!p) return;
+    p.deleted = true;
+    await peopleDB.put(p);
+  }
 };
 const settings = {
   get: k => db ? tx("readonly", s => s.get(k), "settings") : Promise.resolve(undefined),
@@ -789,10 +826,17 @@ async function loadPresets() {
   }
   renderPresets();
 }
+async function productOp(name, deleted) {
+  const ops = (await settings.get("productOps").catch(() => null)) || {};
+  ops[name] = { deleted, updatedAt: new Date().toISOString() };
+  await settings.set("productOps", ops).catch(() => {});
+  Sync.soon();
+}
 async function addPreset(name) {
   if (!name || presets.includes(name)) return;
   presets.push(name);
   await savePresets();
+  await productOp(name, false);
 }
 $("presets").addEventListener("click", async ev => {
   const b = ev.target.closest("button");
@@ -802,6 +846,7 @@ $("presets").addEventListener("click", async ev => {
   if (editingPresets) {
     presets = presets.filter(p => p !== name);
     await savePresets();
+    await productOp(name, true);
     if (!presets.length) editingPresets = false;
   } else {
     els.product.value = name;
@@ -1091,7 +1136,7 @@ $("btn-backup").addEventListener("click", async () => {
   if (ok) {
     prefs.set("last-backup", new Date().toISOString());
     $("btn-backup").classList.remove("primary");
-    if (store && store.kind === "local") setSync("local", "Saved on this device");
+    if (store && store.kind === "local") Sync.show();
   }
 });
 
@@ -1120,6 +1165,251 @@ $("restore-file").addEventListener("change", async ev => {
   toast(`Restored ${added} new and ${updated} updated ${added + updated === 1 ? "entry" : "entries"} from ${file.name}.`);
 });
 
+/* ---------- Sync between tablets and phones (Supabase) ---------- */
+
+const SB_URL = "https://ihtktxfeuxivwaupeadd.supabase.co";
+const SB_KEY = "sb_publishable_wlRKANLLN-mJ6di3ooDAIg_rTzd92y1"; // publishable key: safe in the page, the database rules do the guarding
+const iso = v => v ? new Date(v).toISOString() : v;
+
+const SYNC_TABLES = [
+  {
+    name: "lb_entries", store: () => localStore,
+    toRow: e => ({ id: e.id, product: e.product, mfg_date: e.mfgDate, temper_date: e.temperDate, lot: e.lot, expiry: e.expiry,
+      encoder: e.encoder, supervisor: e.supervisor || null, created_at: e.createdAt, client_updated_at: e.updatedAt, deleted: !!e.deleted }),
+    fromRow: r => ({ id: r.id, product: r.product, mfgDate: r.mfg_date, temperDate: r.temper_date, lot: r.lot, expiry: r.expiry,
+      encoder: r.encoder, supervisor: r.supervisor, createdAt: iso(r.created_at), updatedAt: iso(r.client_updated_at), deleted: r.deleted })
+  },
+  {
+    name: "lb_people", store: () => peopleDB,
+    toRow: p => ({ id: p.id, name: p.name, role: p.role, sig: p.sig, pin_hash: p.pinHash || "", created_at: p.createdAt || p.updatedAt,
+      client_updated_at: p.updatedAt || new Date().toISOString(), deleted: !!p.deleted }),
+    fromRow: r => ({ id: r.id, name: r.name, role: r.role, sig: r.sig, pinHash: r.pin_hash, createdAt: iso(r.created_at), updatedAt: iso(r.client_updated_at), deleted: r.deleted })
+  }
+];
+
+const Sync = {
+  session: null, busy: false, again: false, member: null, lastOk: null, t: 0,
+
+  init() {
+    try { this.session = JSON.parse(localStorage.getItem("sognare-log-session") || "null"); } catch { this.session = null; }
+    $("btn-sync").hidden = hosted;
+    if (hosted) return;
+    addEventListener("online", () => this.run());
+    addEventListener("offline", () => this.show());
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") this.run(); });
+    setInterval(() => { if (document.visibilityState === "visible") this.run(); }, 30000);
+    this.run();
+  },
+  save() {
+    try {
+      if (this.session) localStorage.setItem("sognare-log-session", JSON.stringify(this.session));
+      else localStorage.removeItem("sognare-log-session");
+    } catch {}
+  },
+  soon() {
+    if (hosted || !this.session) return;
+    clearTimeout(this.t);
+    this.t = setTimeout(() => this.run(), 800);
+  },
+
+  async auth(path, body, bearer) {
+    const headers = { apikey: SB_KEY, "Content-Type": "application/json" };
+    if (bearer) headers.Authorization = "Bearer " + bearer;
+    const res = await fetch(`${SB_URL}/auth/v1/${path}`, { method: "POST", headers, body: JSON.stringify(body || {}) });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) { const e = new Error(j.error_description || j.msg || j.message || `Error ${res.status}`); e.status = res.status; throw e; }
+    return j;
+  },
+  keep(j) {
+    this.session = {
+      access_token: j.access_token, refresh_token: j.refresh_token,
+      expires_at: j.expires_at || Math.floor(Date.now() / 1000) + (j.expires_in || 3600),
+      email: (j.user && j.user.email) || (this.session && this.session.email),
+      uid: (j.user && j.user.id) || (this.session && this.session.uid)
+    };
+    this.save();
+  },
+  async signIn(email, password) {
+    const j = await this.auth("token?grant_type=password", { email, password });
+    this.keep(j);
+    this.member = null;
+  },
+  async signOut() {
+    const t = this.session && this.session.access_token;
+    this.session = null; this.member = null; this.save();
+    if (t) this.auth("logout", {}, t).catch(() => {});
+    this.show();
+  },
+  async token() {
+    if (!this.session) return null;
+    if (this.session.expires_at * 1000 - Date.now() < 120000) {
+      try { this.keep(await this.auth("token?grant_type=refresh_token", { refresh_token: this.session.refresh_token })); }
+      catch (e) {
+        if (e.status === 400 || e.status === 401) { this.session = null; this.save(); }
+        throw e;
+      }
+    }
+    return this.session.access_token;
+  },
+  async rest(path, opts = {}) {
+    const token = await this.token();
+    if (!token) throw new Error("Signed out");
+    const res = await fetch(`${SB_URL}/rest/v1/${path}`, {
+      method: opts.method || "GET",
+      headers: { apikey: SB_KEY, Authorization: "Bearer " + token, "Content-Type": "application/json", ...(opts.prefer ? { Prefer: opts.prefer } : {}) },
+      body: opts.body ? JSON.stringify(opts.body) : undefined
+    });
+    if (!res.ok) { const j = await res.json().catch(() => ({})); const e = new Error(j.message || `Error ${res.status}`); e.status = res.status; throw e; }
+    return opts.method === "POST" ? null : res.json();
+  },
+
+  async waiting() {
+    let n = 0;
+    for (const T of SYNC_TABLES) n += (await T.store().allRaw()).filter(x => x.dirty).length;
+    n += Object.keys((await settings.get("productOps").catch(() => null)) || {}).length;
+    return n;
+  },
+  async show(kind, text) {
+    if (hosted) return;
+    if (kind) { setSync(kind, text); return; }
+    if (!this.session) { setSync("local", "Saved on this device. Not syncing"); return; }
+    const n = await this.waiting().catch(() => 0);
+    if (!navigator.onLine) { setSync("local", n ? `Offline, ${n} waiting to sync` : "Offline"); return; }
+    if (this.member === false) { setSync("local", "This account can't use the log"); return; }
+    const t = this.lastOk;
+    setSync(n ? "local" : "cloud", t ? `Synced ${pad2(t.getHours())}:${pad2(t.getMinutes())}${n ? `, ${n} waiting` : ""}` : (n ? `${n} waiting to sync` : "Syncing…"));
+  },
+
+  async pull(table, apply) {
+    const since = (await settings.get("pull:" + table).catch(() => null)) || "1970-01-01T00:00:00.000Z";
+    const from = new Date(new Date(since).getTime() - 60000).toISOString(); // overlap so nothing slips between pulls
+    let newest = since, offset = 0, rows;
+    do {
+      rows = await this.rest(`${table}?select=*&synced_at=gt.${encodeURIComponent(from)}&order=synced_at.asc&limit=1000&offset=${offset}`);
+      for (const r of rows) {
+        await apply(r);
+        const at = iso(r.synced_at);
+        if (at > newest) newest = at;
+      }
+      offset += rows.length;
+    } while (rows.length === 1000);
+    await settings.set("pull:" + table, newest);
+  },
+
+  async run() {
+    if (hosted || !db) return;
+    if (this.busy) { this.again = true; return; }
+    if (!this.session || !navigator.onLine) { this.show(); return; }
+    this.busy = true;
+    let changed = false;
+    try {
+      if (this.member === null) {
+        const me = await this.rest(`lb_members?select=user_id&user_id=eq.${encodeURIComponent(this.session.uid)}`);
+        this.member = me.length > 0;
+      }
+      if (!this.member) { this.busy = false; await this.show(); return; }
+
+      for (const T of SYNC_TABLES) {
+        const st = T.store();
+        const dirty = (await st.allRaw()).filter(x => x.dirty);
+        if (dirty.length) {
+          await this.rest(`${T.name}?on_conflict=id`, { method: "POST", prefer: "resolution=merge-duplicates,return=minimal", body: dirty.map(T.toRow) });
+          for (const x of dirty) {
+            const cur = await st.get(x.id);
+            if (cur && cur.updatedAt === x.updatedAt) { cur.dirty = false; await st.putRaw(cur); }
+          }
+        }
+        await this.pull(T.name, async r => {
+          const remote = T.fromRow(r);
+          const cur = await st.get(remote.id);
+          if (cur && cur.dirty && (cur.updatedAt || "") > (remote.updatedAt || "")) return; // our newer change goes up next time
+          if (cur && !cur.dirty && cur.updatedAt === remote.updatedAt && !!cur.deleted === !!remote.deleted) return;
+          remote.dirty = false;
+          await st.putRaw(remote);
+          changed = true;
+        });
+      }
+
+      // Product presets
+      const ops = (await settings.get("productOps")) || {};
+      const names = Object.keys(ops);
+      if (names.length) {
+        await this.rest("lb_products?on_conflict=name", { method: "POST", prefer: "resolution=merge-duplicates,return=minimal",
+          body: names.map(n => ({ name: n, client_updated_at: ops[n].updatedAt, deleted: ops[n].deleted })) });
+        const now = (await settings.get("productOps")) || {};
+        for (const n of names) if (now[n] && now[n].updatedAt === ops[n].updatedAt) delete now[n];
+        await settings.set("productOps", now);
+      }
+      const pending = (await settings.get("productOps")) || {};
+      let presetsChanged = false;
+      await this.pull("lb_products", async r => {
+        if (pending[r.name]) return;
+        const has = presets.includes(r.name);
+        if (r.deleted && has) { presets = presets.filter(p => p !== r.name); presetsChanged = true; }
+        if (!r.deleted && !has) { presets.push(r.name); presetsChanged = true; }
+      });
+      if (presetsChanged) { await savePresets(); renderPresets(); }
+
+      this.lastOk = new Date();
+    } catch (e) {
+      if (!this.session) toast("Signed out of sync. Press Sync to sign in again.");
+      this.show("local", navigator.onLine ? "Sync problem, will retry" : "Offline");
+      this.busy = false;
+      return;
+    } finally {
+      this.busy = false;
+    }
+    if (changed) {
+      await load();
+      await loadPeople();
+      writeLog(false);
+    }
+    await this.show();
+    if (this.again) { this.again = false; this.soon(); }
+  }
+};
+
+function openSyncDialog() {
+  const signed = !!Sync.session;
+  $("sync-in").hidden = signed;
+  $("sync-out").hidden = !signed;
+  $("sync-go").textContent = signed ? "Sync now" : "Sign in";
+  $("sync-sub").textContent = signed
+    ? `Signed in as ${Sync.session.email}. Entries, saved signatures and products sync with every device signed in to the Sognare log.`
+    : "Sign in with the staff account to share the log between tablets and phones. It keeps working offline and catches up when it's back online.";
+  $("sync-pass").value = "";
+  $("sync-dialog").showModal();
+}
+$("btn-sync").addEventListener("click", openSyncDialog);
+$("sync-close").addEventListener("click", () => $("sync-dialog").close());
+$("sync-out").addEventListener("click", async () => {
+  $("sync-dialog").close();
+  if (await ask("Sign out of sync?", "This device keeps its copy of the log but stops sharing changes until someone signs in again.", "Sign out")) {
+    await Sync.signOut();
+    toast("Signed out. Entries stay on this device.");
+  }
+});
+$("sync-form").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  if (Sync.session) { $("sync-dialog").close(); await Sync.run(); toast(Sync.lastOk ? "Synced." : "Couldn't sync yet."); return; }
+  const email = $("sync-email").value.trim(), pass = $("sync-pass").value;
+  if (!email || !pass) { toast("Type the email and password."); return; }
+  $("sync-go").disabled = true;
+  try {
+    await Sync.signIn(email, pass);
+    $("sync-pass").value = "";
+    $("sync-dialog").close();
+    toast("Signed in. Syncing the log…");
+    await Sync.run();
+    if (Sync.member === false) toast("This account isn't on the Sognare staff list yet.");
+  } catch (e) {
+    $("sync-pass").value = "";
+    toast(/invalid/i.test(e.message) ? "Wrong email or password." : `Couldn't sign in: ${e.message}`);
+  } finally {
+    $("sync-go").disabled = false;
+  }
+});
+
 /* ---------- Start ---------- */
 
 function setSync(kind, text) {
@@ -1144,7 +1434,7 @@ function backupReminder() {
   const last = prefs.get("last-backup");
   const days = last ? (Date.now() - new Date(last)) / 864e5 : Infinity;
   if (days >= 7) {
-    setSync("local", last ? `Last backup ${Math.floor(days)} days ago` : "Not backed up yet");
+    if (!Sync.session) setSync("local", last ? `Last backup ${Math.floor(days)} days ago` : "Not backed up yet");
     $("btn-backup").classList.add("primary");
   }
 }
@@ -1171,6 +1461,7 @@ async function startCloud() {
   if (hosted) await startCloud(); else await startLocal("Saved on this device");
   await loadPresets();
   await loadLogFile();
+  Sync.init();
 })();
 
 // Installable app: works offline once opened.
