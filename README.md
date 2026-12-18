@@ -21,6 +21,8 @@ Made 09/09/2026 gives **I-20960927** (the tempering date doesn't change the lot 
 | 09 | Month made (one year on, same month) |
 | 27 | Year made plus 1 |
 
+Several products made the same day share one lot no.; that's normal. The form only warns when the same product already has that lot no. (likely a double entry). Search a lot no. to list every product in it.
+
 ## First time on the tablet
 
 1. Press **Signatures** and add each encoder and supervisor once: name, role, an optional 4 to 6 number PIN, and their signature.

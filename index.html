@@ -75,6 +75,7 @@
   .computed dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
   .computed .lot { font-family: Consolas, "Courier New", monospace; font-size: 16px; letter-spacing: .04em; }
   .note { font-size: 12.5px; color: var(--warn); margin: 6px 0 0; min-height: 1em; }
+  .note.info { color: var(--muted); }
 
   .pad-wrap { position: relative; border: 1px solid #cdbfae; border-radius: 4px; background: #fff; }
   .pad-wrap canvas { display: block; width: 100%; height: 130px; touch-action: none; cursor: crosshair; }
@@ -625,10 +626,15 @@ function updateComputed() {
   const lot = lotNo(mfg);
   els.lot.textContent = lot;
   els.exp.textContent = showDate(expiry);
+  // Several products may share one lot no. Only the same product twice in one lot looks like a double entry.
   const same = entries.filter(e => e.lot === lot && e.id !== editingId);
-  els.lotNote.textContent = same.length
-    ? `${lot} is already used for ${[...new Set(same.map(e => e.product))].join(", ")}.`
-    : "";
+  const product = els.product.value.trim().toLowerCase();
+  const twin = product && same.find(e => e.product.trim().toLowerCase() === product);
+  const others = [...new Set(same.filter(e => e.product.trim().toLowerCase() !== product).map(e => e.product))];
+  els.lotNote.classList.toggle("info", !twin);
+  els.lotNote.textContent = twin
+    ? `${twin.product} already has lot ${lot} (entered ${showDate(twin.createdAt ? toISO(new Date(twin.createdAt)) : twin.mfgDate)}). Check this isn't the same batch twice.`
+    : others.length ? `Shares lot ${lot} with ${others.join(", ")}. Search ${lot} to see them all.` : "";
   return { expiry, lot };
 }
 
@@ -678,6 +684,7 @@ els.form.addEventListener("submit", async e => {
 els.cancel.addEventListener("click", resetForm);
 $("enc-clear").addEventListener("click", () => encPad.clear());
 els.mfg.addEventListener("input", updateComputed);
+els.product.addEventListener("input", updateComputed);
 els.temper.addEventListener("input", updateComputed);
 
 function startEdit(id) {
@@ -859,6 +866,7 @@ $("presets").addEventListener("click", async ev => {
     if (!presets.length) editingPresets = false;
   } else {
     els.product.value = name;
+    updateComputed();
   }
   renderPresets();
 });
