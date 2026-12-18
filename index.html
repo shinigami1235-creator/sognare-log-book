@@ -417,18 +417,17 @@ function expiryFrom(temperISO) {
   return toISO(next);
 }
 
-// L-21561227 for made 12/15/2026, expiring 12/17/2027:
-// L = month made, 2 = tens digit of year made, 15 = day made, 6 = last digit of year made,
-// 12 = month of expiry, 27 = year of expiry.
-function lotNo(mfgISO, expISO) {
+// I-20960927 for made 09/09/2026:
+// I = month made, 2 = tens digit of year made, 09 = day made, 6 = last digit of year made,
+// 09 27 = month and year one year after the manufacturing date.
+function lotNo(mfgISO) {
   const mf = parseISO(mfgISO);
-  const ex = parseISO(expISO);
   return MONTH_LETTERS[mf.m - 1] + "-"
     + (Math.floor(mf.y / 10) % 10)
     + pad2(mf.d)
     + (mf.y % 10)
-    + pad2(ex.m)
-    + pad2(ex.y % 100);
+    + pad2(mf.m)
+    + pad2((mf.y + 1) % 100);
 }
 
 /* ---------- Storage (IndexedDB in this browser) ---------- */
@@ -623,7 +622,7 @@ function updateComputed() {
   const mfg = els.mfg.value, temper = els.temper.value;
   if (!mfg || !temper) { els.lot.textContent = "-"; els.exp.textContent = "-"; els.lotNote.textContent = ""; return null; }
   const expiry = expiryFrom(temper);
-  const lot = lotNo(mfg, expiry);
+  const lot = lotNo(mfg);
   els.lot.textContent = lot;
   els.exp.textContent = showDate(expiry);
   const same = entries.filter(e => e.lot === lot && e.id !== editingId);

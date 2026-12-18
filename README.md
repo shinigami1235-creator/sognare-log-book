@@ -10,16 +10,16 @@ Open https://logbook.sognarechocolates.com in Chrome or Edge (computer) or Chrom
 
 Expiry is 1 year minus 1 day from the tempering date: tempered 12/18/2026 expires 12/17/2027. A 02/29 tempering date expires on 02/28 of the next year.
 
-Made 12/15/2026 and tempered 12/18/2026 gives **L-21561227**:
+Made 09/09/2026 gives **I-20960927** (the tempering date doesn't change the lot no.):
 
 | Part | Meaning |
 |---|---|
-| L | Month made, A for January to L for December |
+| I | Month made, A for January to L for December |
 | 2 | Tens digit of the year made (2026 gives 2, 2030 gives 3) |
-| 15 | Day made |
+| 09 | Day made |
 | 6 | Last digit of the year made |
-| 12 | Month of expiry |
-| 27 | Year of expiry |
+| 09 | Month made (one year on, same month) |
+| 27 | Year made plus 1 |
 
 ## First time on the tablet
 
