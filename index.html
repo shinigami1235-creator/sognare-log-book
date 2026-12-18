@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#5a3825">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Log Book">
+<title>Sognare Log Book</title>
+<meta name="claude:search" content="A production log book for chocolate batches. Staff enter the product, manufacturing and tempering dates, and the lot number and expiry date fill in automatically. Encoder and supervisor sign on screen with a finger or mouse, and the log can be printed, exported to Excel or backed up. Works on phones and computers.">
+<style>
+  :root {
+    --ink: #2b1c14;
+    --muted: #7a6656;
+    --paper: #fbf7f1;
+    --line: #e4d9cb;
+    --cocoa: #5a3825;
+    --cocoa-dark: #3f2618;
+    --gold: #b8873b;
+    --ok: #2f6b3a;
+    --warn: #9a4a12;
+  }
+  * { box-sizing: border-box; }
+  html { color-scheme: light; }
+  body {
+    margin: 0;
+    font: 15px/1.45 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    color: var(--ink);
+    background: var(--paper);
+  }
+  header {
+    display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap;
+    padding: 18px 24px 14px;
+    border-bottom: 3px double var(--cocoa);
+    background: #fff;
+  }
+  header h1 { margin: 0; font-size: 22px; letter-spacing: .02em; color: var(--cocoa-dark); }
+  header .count { color: var(--muted); font-size: 14px; }
+  .sync { font-size: 13px; padding: 3px 10px; border-radius: 999px; background: #f3ebe0; color: var(--cocoa); }
+  .sync.cloud { background: #e6f1e8; color: var(--ok); }
+  .sync.local { background: #fbeee2; color: var(--warn); }
+  header .tools { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+
+  main { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 24px; padding: 20px 24px 40px; align-items: start; }
+  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 18px; }
+  .card h2 { margin: 0 0 14px; font-size: 16px; color: var(--cocoa-dark); }
+
+  label { display: block; font-size: 13px; font-weight: 600; color: var(--cocoa); margin: 12px 0 4px; }
+  label:first-of-type { margin-top: 0; }
+  input[type=text], input[type=date], input[type=search], select {
+    width: 100%; padding: 9px 10px; font: inherit; font-size: 16px; color: inherit; min-height: 42px;
+    border: 1px solid #cdbfae; border-radius: 4px; background: #fff;
+  }
+  input:focus-visible, select:focus-visible, button:focus-visible, canvas:focus-visible {
+    outline: 2px solid var(--gold); outline-offset: 1px;
+  }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .row2 > div { min-width: 0; }
+  input[type=date] { padding: 9px 6px; }
+
+  .computed {
+    margin-top: 16px; padding: 12px; border: 1px dashed var(--gold); border-radius: 4px;
+    background: #fdf8ef; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 14px;
+  }
+  .computed dt { color: var(--muted); }
+  .computed dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .computed .lot { font-family: Consolas, "Courier New", monospace; font-size: 16px; letter-spacing: .04em; }
+  .note { font-size: 12.5px; color: var(--warn); margin: 6px 0 0; min-height: 1em; }
+
+  .pad-wrap { position: relative; border: 1px solid #cdbfae; border-radius: 4px; background: #fff; }
+  .pad-wrap canvas { display: block; width: 100%; height: 130px; touch-action: none; cursor: crosshair; }
+  .pad-wrap .baseline { position: absolute; left: 14px; right: 14px; bottom: 30px; border-bottom: 1px solid #e0d4c4; pointer-events: none; }
+  .pad-actions { display: flex; justify-content: flex-end; margin-top: 4px; }
+
+  button {
+    font: inherit; font-size: 14px; padding: 8px 14px; border-radius: 4px; cursor: pointer;
+    border: 1px solid var(--cocoa); background: #fff; color: var(--cocoa-dark);
+  }
+  button:hover { background: #f5ece1; }
+  button.primary { background: var(--cocoa); color: #fff; border-color: var(--cocoa); }
+  button.primary:hover { background: var(--cocoa-dark); }
+  button.small { padding: 4px 9px; font-size: 13px; }
+  button.link { border: 0; background: none; padding: 2px 4px; color: var(--cocoa); text-decoration: underline; }
+  button.danger { color: #8b1d1d; border-color: #c9a0a0; }
+  .form-actions { display: flex; gap: 8px; margin-top: 18px; }
+  .form-actions .primary { flex: 1; }
+
+  .filters { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .filters input[type=search] { flex: 1 1 220px; width: auto; }
+  .filters select { width: auto; }
+
+  .table-wrap { overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { padding: 8px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+  th { background: #f3ebe0; color: var(--cocoa-dark); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; position: sticky; top: 0; }
+  td:first-child { min-width: 140px; }
+  td.date, td.lot { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td.lot { font-family: Consolas, "Courier New", monospace; }
+  .sig { display: flex; flex-direction: column; gap: 1px; min-width: 100px; }
+  .sig img { height: 34px; width: auto; max-width: 120px; object-fit: contain; object-position: left; }
+  .sig small { color: var(--muted); font-size: 12px; }
+  tr.locked td { background: #fafcf8; }
+  .row-actions { white-space: nowrap; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .empty { padding: 30px; text-align: center; color: var(--muted); }
+
+  /* Phones: header buttons in a row, each log entry as a card */
+  @media (max-width: 640px) {
+    header { padding: 14px 14px 12px; gap: 6px 12px; }
+    header .tools { margin-left: 0; width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+    header .tools button { padding: 8px 4px; font-size: 13px; }
+    main { padding: 14px 12px 40px; gap: 16px; }
+    .card { padding: 14px; }
+    button { min-height: 44px; }
+    button.small { min-height: 40px; padding: 6px 12px; }
+    .filters select { flex: 1 1 45%; }
+    .table-wrap { overflow: visible; background: none; border: 0; }
+    table.log thead { display: none; }
+    table.log, table.log tbody { display: block; }
+    table.log tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 12px; margin-bottom: 10px; }
+    table.log tr.locked { background: #fafcf8; }
+    table.log td { display: block; border: 0; padding: 0; background: none !important; }
+    table.log td::before { content: attr(data-l); display: block; font: 11.5px/1.4 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; color: var(--muted); }
+    table.log td:first-child { grid-column: 1 / -1; font-weight: 600; font-size: 16px; min-width: 0; }
+    table.log td:first-child::before, table.log td.row-actions::before { display: none; }
+    table.log td.row-actions { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
+    .sig { min-width: 0; }
+  }
+
+  dialog { border: 1px solid var(--line); border-radius: 8px; padding: 20px; width: min(460px, 94vw); }
+  dialog::backdrop { background: rgb(43 28 20 / .45); }
+  dialog h3 { margin: 0 0 6px; color: var(--cocoa-dark); }
+  dialog .sub { margin: 0 0 12px; font-size: 13.5px; color: var(--muted); }
+
+  #toast {
+    position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+    background: var(--cocoa-dark); color: #fff; padding: 10px 16px; border-radius: 4px;
+    font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s;
+  }
+  #toast.show { opacity: 1; }
+
+  /* Printed log book page */
+  #print-area { display: none; }
+  @media print {
+    @page { size: A4 landscape; margin: 12mm; }
+    body { background: #fff; font-size: 11pt; }
+    header, main, dialog, #toast { display: none !important; }
+    #print-area { display: block; }
+    #print-area h1 { font-size: 16pt; margin: 0 0 2mm; }
+    #print-area .meta { font-size: 10pt; color: #444; margin-bottom: 4mm; }
+    #print-area table { font-size: 10pt; }
+    #print-area th { position: static; background: #eee; color: #000; }
+    #print-area th, #print-area td { border: 1px solid #999; padding: 4px 6px; }
+    #print-area tr { break-inside: avoid; }
+    #print-area .sig img { height: 32px; max-width: 100%; }
+    #print-area { padding-right: 1px; }
+    #print-area table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+    #print-area td:first-child { min-width: 0; }
+    #print-area .sig { min-width: 0; }
+    #print-area th { font-size: 8.5pt; }
+    #print-area .foot { display: flex; gap: 18mm; margin-top: 10mm; font-size: 10pt; }
+    #print-area .foot span { flex: 1; border-top: 1px solid #000; padding-top: 1.5mm; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Sognare Log Book</h1>
+  <span class="count" id="count"></span>
+  <span class="sync" id="sync">Opening…</span>
+  <div class="tools">
+    <button type="button" id="btn-print">Print</button>
+    <button type="button" id="btn-csv">Export to Excel</button>
+    <button type="button" id="btn-backup">Back up</button>
+    <button type="button" id="btn-restore">Restore</button>
+    <input type="file" id="restore-file" accept=".json,application/json" hidden>
+  </div>
+</header>
+
+<main>
+  <section class="card" aria-labelledby="form-title">
+    <h2 id="form-title">New entry</h2>
+    <form id="entry-form" autocomplete="off">
+      <label for="product">Product</label>
+      <input type="text" id="product" list="product-list" required placeholder="Golden Cashews Gianduja Box">
+      <datalist id="product-list"></datalist>
+
+      <div class="row2">
+        <div>
+          <label for="mfg">Manufacturing date</label>
+          <input type="date" id="mfg" required>
+        </div>
+        <div>
+          <label for="temper">Tempering date</label>
+          <input type="date" id="temper" required>
+        </div>
+      </div>
+
+      <dl class="computed" aria-live="polite">
+        <dt>Lot no.</dt><dd class="lot" id="out-lot">-</dd>
+        <dt>Expiry</dt><dd id="out-exp">-</dd>
+      </dl>
+      <p class="note" id="lot-note"></p>
+
+      <label for="encoder">Encoder name</label>
+      <input type="text" id="encoder" required>
+
+      <label for="enc-pad">Encoder sign</label>
+      <div class="pad-wrap"><canvas id="enc-pad" width="640" height="220" tabindex="0" aria-label="Encoder signature pad"></canvas><div class="baseline"></div></div>
+      <div class="pad-actions"><button type="button" class="link" id="enc-clear">Clear</button></div>
+
+      <div class="form-actions">
+        <button type="submit" class="primary" id="btn-save">Save entry</button>
+        <button type="button" id="btn-cancel" hidden>Cancel edit</button>
+      </div>
+    </form>
+  </section>
+
+  <section aria-label="Log">
+    <div class="filters">
+      <input type="search" id="search" placeholder="Search product or lot no." aria-label="Search product or lot no.">
+      <select id="month-filter" aria-label="Month made"></select>
+      <select id="status-filter" aria-label="Supervisor sign">
+        <option value="">All entries</option>
+        <option value="unsigned">Waiting for supervisor</option>
+        <option value="signed">Signed by supervisor</option>
+      </select>
+    </div>
+    <div class="table-wrap">
+      <table class="log">
+        <thead>
+          <tr>
+            <th>Product</th>
+            <th>Manufacturing date</th>
+            <th>Tempering date</th>
+            <th>Lot no.</th>
+            <th>Expiry</th>
+            <th>Encoder sign</th>
+            <th>Supervisor sign</th>
+            <th><span class="visually-hidden">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="empty" id="empty" hidden>No entries yet. Fill in the form to add the first one.</div>
+    </div>
+  </section>
+</main>
+
+<dialog id="sup-dialog">
+  <form method="dialog" id="sup-form">
+    <h3>Supervisor sign</h3>
+    <p class="sub" id="sup-sub"></p>
+    <label for="sup-name">Supervisor name</label>
+    <input type="text" id="sup-name" required>
+    <label for="sup-pad">Signature</label>
+    <div class="pad-wrap"><canvas id="sup-pad" width="640" height="220" tabindex="0" aria-label="Supervisor signature pad"></canvas><div class="baseline"></div></div>
+    <div class="pad-actions"><button type="button" class="link" id="sup-clear">Clear</button></div>
+    <div class="form-actions">
+      <button type="submit" class="primary" value="sign">Sign entry</button>
+      <button type="button" id="sup-cancel">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="ask-dialog">
+  <form method="dialog">
+    <h3 id="ask-title">Are you sure?</h3>
+    <p class="sub" id="ask-text"></p>
+    <div class="form-actions">
+      <button type="submit" class="primary" value="yes" id="ask-yes">Yes</button>
+      <button type="submit" value="no">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="print-area"></div>
+<div id="toast" role="status"></div>
+
+<script>
+"use strict";
+
+/* ---------- Dates, lot no. and expiry ---------- */
+
+const MONTH_LETTERS = "ABCDEFGHIJKL"; // January = A ... December = L
+
+function parseISO(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return { y, m, d };
+}
+function pad2(n) { return String(n).padStart(2, "0"); }
+function toISO(dt) { return `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`; }
+function todayISO() { return toISO(new Date()); }
+function showDate(iso) {
+  if (!iso) return "";
+  const { y, m, d } = parseISO(iso);
+  return `${pad2(m)}/${pad2(d)}/${y}`;
+}
+
+// Expiry is 1 year minus 1 day from the tempering date: 12/18/2026 gives 12/17/2027.
+// A 02/29 tempering date gives 02/28 of the next year.
+function expiryFrom(temperISO) {
+  const { y, m, d } = parseISO(temperISO);
+  const next = new Date(y + 1, m - 1, d); // 02/29 rolls to 03/01, so it ends on 02/28
+  next.setDate(next.getDate() - 1);
+  return toISO(next);
+}
+
+// L-21561227 for made 12/15/2026, expiring 12/17/2027:
+// L = month made, 2 = tens digit of year made, 15 = day made, 6 = last digit of year made,
+// 12 = month of expiry, 27 = year of expiry.
+function lotNo(mfgISO, expISO) {
+  const mf = parseISO(mfgISO);
+  const ex = parseISO(expISO);
+  return MONTH_LETTERS[mf.m - 1] + "-"
+    + (Math.floor(mf.y / 10) % 10)
+    + pad2(mf.d)
+    + (mf.y % 10)
+    + pad2(ex.m)
+    + pad2(ex.y % 100);
+}
+
+/* ---------- Storage (IndexedDB in this browser) ---------- */
+
+const DB_NAME = "sognare-log-book";
+const STORE = "entries";
+let db;
+
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: "id" });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+function tx(mode, fn) {
+  return new Promise((resolve, reject) => {
+    const t = db.transaction(STORE, mode);
+    const out = fn(t.objectStore(STORE));
+    t.oncomplete = () => resolve(out && out.result !== undefined ? out.result : undefined);
+    t.onerror = () => reject(t.error);
+  });
+}
+const localStore = {
+  kind: "local",
+  all: () => tx("readonly", s => s.getAll()),
+  put: e => tx("readwrite", s => s.put(e)),
+  del: id => tx("readwrite", s => s.delete(id))
+};
+
+// Online: entries live in the artifact's shared database, one document per entry,
+// so the phone and the computer see the same log, live.
+let cloud = null;
+function cloudStore(cdb) {
+  const col = cdb.collection("entries");
+  return {
+    kind: "cloud",
+    all: async () => (await col.get()).docs.map(d => JSON.parse(JSON.stringify(d.data()))),
+    put: e => col.doc(e.id).set(JSON.parse(JSON.stringify(e))),
+    del: id => col.doc(id).delete(),
+    col
+  };
+}
+let store = null;
+const putEntry = e => store.put(e);
+const deleteEntry = id => store.del(id);
+
+function newId() {
+  return (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+}
+
+const prefs = {
+  get(k) { try { return localStorage.getItem("sognare-log-" + k) || ""; } catch { return ""; } },
+  set(k, v) { try { localStorage.setItem("sognare-log-" + k, v); } catch {} }
+};
+
+/* ---------- Signature pad (adapted from Inventory-Management-System signature-pad.js) ---------- */
+
+function createSignaturePad(canvas) {
+  const ctx = canvas.getContext("2d");
+  let drawing = false, hasInk = false, last = null;
+  function setup() {
+    ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "#1d2a5a";
+  }
+  setup();
+  function point(e) {
+    const r = canvas.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height };
+  }
+  canvas.addEventListener("pointerdown", e => {
+    e.preventDefault(); canvas.setPointerCapture(e.pointerId);
+    drawing = true; last = point(e);
+    ctx.beginPath(); ctx.arc(last.x, last.y, 1.4, 0, Math.PI * 2); ctx.fillStyle = ctx.strokeStyle; ctx.fill();
+    hasInk = true;
+  });
+  canvas.addEventListener("pointermove", e => {
+    if (!drawing) return;
+    e.preventDefault();
+    const p = point(e);
+    ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+    last = p; hasInk = true;
+  });
+  const end = () => { drawing = false; };
+  canvas.addEventListener("pointerup", end);
+  canvas.addEventListener("pointercancel", end);
+  return {
+    clear() { ctx.clearRect(0, 0, canvas.width, canvas.height); hasInk = false; setup(); },
+    isEmpty() { return !hasInk; },
+    toDataUrl() { return trimmed(canvas); }
+  };
+}
+
+// Crops the empty space around a signature so it fits neatly in the log and on paper.
+function trimmed(canvas) {
+  const ctx = canvas.getContext("2d");
+  const { width: w, height: h } = canvas;
+  const data = ctx.getImageData(0, 0, w, h).data;
+  let x0 = w, y0 = h, x1 = 0, y1 = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (data[(y * w + x) * 4 + 3] > 0) {
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+  }
+  if (x1 < x0) return canvas.toDataURL("image/png");
+  const m = 6;
+  x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(w - 1, x1 + m); y1 = Math.min(h - 1, y1 + m);
+  const out = document.createElement("canvas");
+  const sw = x1 - x0 + 1, sh = y1 - y0 + 1;
+  const k = Math.min(1, 90 / sh, 300 / sw); // keep stored signatures small
+  out.width = Math.max(1, Math.round(sw * k)); out.height = Math.max(1, Math.round(sh * k));
+  out.getContext("2d").drawImage(canvas, x0, y0, sw, sh, 0, 0, out.width, out.height);
+  return out.toDataURL("image/png");
+}
+
+/* ---------- App ---------- */
+
+const $ = id => document.getElementById(id);
+const els = {
+  form: $("entry-form"), title: $("form-title"), product: $("product"), mfg: $("mfg"), temper: $("temper"),
+  lot: $("out-lot"), exp: $("out-exp"), lotNote: $("lot-note"), encoder: $("encoder"),
+  save: $("btn-save"), cancel: $("btn-cancel"), rows: $("rows"), empty: $("empty"), count: $("count"),
+  search: $("search"), month: $("month-filter"), status: $("status-filter"), products: $("product-list"),
+  supDialog: $("sup-dialog"), supForm: $("sup-form"), supName: $("sup-name"), supSub: $("sup-sub"),
+  print: $("print-area"), toast: $("toast")
+};
+const encPad = createSignaturePad($("enc-pad"));
+const supPad = createSignaturePad($("sup-pad"));
+let entries = [];
+let editingId = null;
+let signingId = null;
+
+function toast(msg) {
+  els.toast.textContent = msg;
+  els.toast.classList.add("show");
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => els.toast.classList.remove("show"), 2600);
+}
+
+// In-page yes/no box (the hosted page can't use the browser's confirm box).
+function ask(title, text, yes) {
+  const d = $("ask-dialog");
+  $("ask-title").textContent = title;
+  $("ask-text").textContent = text;
+  $("ask-yes").textContent = yes || "Yes";
+  d.returnValue = "";
+  d.showModal();
+  return new Promise(res => d.addEventListener("close", () => res(d.returnValue === "yes"), { once: true }));
+}
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function showStamp(iso) {
+  const d = new Date(iso);
+  return `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())}/${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+function updateComputed() {
+  const mfg = els.mfg.value, temper = els.temper.value;
+  if (!mfg || !temper) { els.lot.textContent = "-"; els.exp.textContent = "-"; els.lotNote.textContent = ""; return null; }
+  const expiry = expiryFrom(temper);
+  const lot = lotNo(mfg, expiry);
+  els.lot.textContent = lot;
+  els.exp.textContent = showDate(expiry);
+  const same = entries.filter(e => e.lot === lot && e.id !== editingId);
+  els.lotNote.textContent = same.length
+    ? `${lot} is already used for ${[...new Set(same.map(e => e.product))].join(", ")}.`
+    : "";
+  return { expiry, lot };
+}
+
+function resetForm() {
+  editingId = null;
+  els.form.reset();
+  els.mfg.value = todayISO();
+  els.temper.value = todayISO();
+  els.encoder.value = prefs.get("encoder");
+  encPad.clear();
+  els.title.textContent = "New entry";
+  els.save.textContent = "Save entry";
+  els.cancel.hidden = true;
+  updateComputed();
+}
+
+els.form.addEventListener("submit", async e => {
+  e.preventDefault();
+  const product = els.product.value.trim();
+  const encoder = els.encoder.value.trim();
+  if (!product || !els.mfg.value || !els.temper.value || !encoder) { toast("Fill in every field."); return; }
+  if (encPad.isEmpty()) { toast("The encoder needs to sign."); return; }
+  if (!store) { toast("Still opening the log. Try again in a moment."); return; }
+  const { expiry, lot } = updateComputed();
+  const now = new Date().toISOString();
+  const old = editingId ? entries.find(x => x.id === editingId) : null;
+  const entry = {
+    id: old ? old.id : newId(),
+    product, mfgDate: els.mfg.value, temperDate: els.temper.value, lot, expiry,
+    encoder: { name: encoder, sig: encPad.toDataUrl(), at: now },
+    supervisor: null,
+    createdAt: old ? old.createdAt : now,
+    updatedAt: now
+  };
+  await putEntry(entry);
+  prefs.set("encoder", encoder);
+  toast(old ? `${lot} updated.` : `${lot} saved.`);
+  await load();
+  resetForm();
+});
+
+els.cancel.addEventListener("click", resetForm);
+$("enc-clear").addEventListener("click", () => encPad.clear());
+els.mfg.addEventListener("input", updateComputed);
+els.temper.addEventListener("input", updateComputed);
+
+function startEdit(id) {
+  const e = entries.find(x => x.id === id);
+  if (!e || e.supervisor) return;
+  editingId = id;
+  els.product.value = e.product;
+  els.mfg.value = e.mfgDate;
+  els.temper.value = e.temperDate;
+  els.encoder.value = e.encoder.name;
+  encPad.clear();
+  els.title.textContent = `Edit ${e.lot}`;
+  els.save.textContent = "Save changes";
+  els.cancel.hidden = false;
+  updateComputed();
+  els.product.focus();
+  toast("The encoder signs again to save the change.");
+}
+
+async function removeEntry(id) {
+  const e = entries.find(x => x.id === id);
+  if (!e) return;
+  if (!await ask(`Delete ${e.lot}?`, `${e.product}. This can't be undone.`, "Delete")) return;
+  await deleteEntry(id);
+  if (editingId === id) resetForm();
+  toast(`${e.lot} deleted.`);
+  await load();
+}
+
+function openSign(id) {
+  const e = entries.find(x => x.id === id);
+  if (!e) return;
+  signingId = id;
+  els.supSub.textContent = `${e.product}, lot ${e.lot}, expiry ${showDate(e.expiry)}. The entry is locked once signed.`;
+  els.supName.value = prefs.get("supervisor");
+  supPad.clear();
+  els.supDialog.showModal();
+}
+els.supForm.addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const name = els.supName.value.trim();
+  if (!name) { toast("Type the supervisor name."); return; }
+  if (supPad.isEmpty()) { toast("The supervisor needs to sign."); return; }
+  const e = entries.find(x => x.id === signingId);
+  e.supervisor = { name, sig: supPad.toDataUrl(), at: new Date().toISOString() };
+  e.updatedAt = e.supervisor.at;
+  await putEntry(e);
+  prefs.set("supervisor", name);
+  els.supDialog.close();
+  toast(`${e.lot} signed by ${name}.`);
+  await load();
+});
+$("sup-clear").addEventListener("click", () => supPad.clear());
+$("sup-cancel").addEventListener("click", () => els.supDialog.close());
+
+async function unlock(id) {
+  const e = entries.find(x => x.id === id);
+  if (!e) return;
+  if (!await ask(`Unlock ${e.lot}?`, `This removes ${e.supervisor.name}'s sign. The supervisor will need to sign again.`, "Unlock")) return;
+  e.supervisor = null;
+  e.updatedAt = new Date().toISOString();
+  await putEntry(e);
+  toast(`${e.lot} unlocked.`);
+  await load();
+}
+
+function sigCell(s) {
+  if (!s) return "";
+  return `<div class="sig"><img src="${s.sig}" alt="Signature of ${esc(s.name)}"><span>${esc(s.name)}</span><small>${showStamp(s.at)}</small></div>`;
+}
+
+function filtered() {
+  const q = els.search.value.trim().toLowerCase();
+  const month = els.month.value;
+  const status = els.status.value;
+  return entries.filter(e =>
+    (!q || e.product.toLowerCase().includes(q) || e.lot.toLowerCase().includes(q)) &&
+    (!month || e.mfgDate.startsWith(month)) &&
+    (!status || (status === "signed") === !!e.supervisor)
+  );
+}
+
+function render() {
+  const list = filtered();
+  els.rows.innerHTML = list.map(e => `
+    <tr class="${e.supervisor ? "locked" : ""}">
+      <td>${esc(e.product)}</td>
+      <td class="date" data-l="Made">${showDate(e.mfgDate)}</td>
+      <td class="date" data-l="Tempered">${showDate(e.temperDate)}</td>
+      <td class="lot" data-l="Lot no.">${esc(e.lot)}</td>
+      <td class="date" data-l="Expiry">${showDate(e.expiry)}</td>
+      <td data-l="Encoder">${sigCell(e.encoder)}</td>
+      <td data-l="Supervisor">${e.supervisor ? sigCell(e.supervisor) : `<button type="button" class="small primary" data-act="sign" data-id="${esc(e.id)}">Sign</button>`}</td>
+      <td class="row-actions">${e.supervisor
+        ? `<button type="button" class="small" data-act="unlock" data-id="${esc(e.id)}">Unlock</button>`
+        : `<button type="button" class="small" data-act="edit" data-id="${esc(e.id)}">Edit</button>
+           <button type="button" class="small danger" data-act="delete" data-id="${esc(e.id)}">Delete</button>`}</td>
+    </tr>`).join("");
+  els.empty.hidden = list.length > 0;
+  if (!list.length && entries.length) els.empty.textContent = "No entries match the search.";
+  else els.empty.textContent = "No entries yet. Fill in the form to add the first one.";
+  const waiting = entries.filter(e => !e.supervisor).length;
+  els.count.textContent = `${entries.length} ${entries.length === 1 ? "entry" : "entries"}` + (waiting ? `, ${waiting} waiting for supervisor` : "");
+}
+
+els.rows.addEventListener("click", e => {
+  const b = e.target.closest("button[data-act]");
+  if (!b) return;
+  const { act, id } = b.dataset;
+  if (act === "edit") startEdit(id);
+  else if (act === "delete") removeEntry(id);
+  else if (act === "sign") openSign(id);
+  else if (act === "unlock") unlock(id);
+});
+els.search.addEventListener("input", render);
+els.month.addEventListener("change", render);
+els.status.addEventListener("change", render);
+
+function monthName(ym) {
+  const [y, m] = ym.split("-").map(Number);
+  return new Date(y, m - 1, 1).toLocaleString("en-US", { month: "long", year: "numeric" });
+}
+
+function refreshLists() {
+  const products = [...new Set(entries.map(e => e.product))].sort((a, b) => a.localeCompare(b));
+  els.products.innerHTML = products.map(p => `<option value="${esc(p)}">`).join("");
+  const current = els.month.value;
+  const months = [...new Set(entries.map(e => e.mfgDate.slice(0, 7)))].sort().reverse();
+  els.month.innerHTML = `<option value="">All months</option>` + months.map(m => `<option value="${m}">Made ${monthName(m)}</option>`).join("");
+  if (months.includes(current)) els.month.value = current;
+}
+
+function setEntries(list) {
+  entries = list.filter(e => e && e.id && e.lot && e.mfgDate && e.encoder);
+  entries.sort((a, b) => b.mfgDate.localeCompare(a.mfgDate) || (b.createdAt || "").localeCompare(a.createdAt || ""));
+  refreshLists();
+  render();
+  updateComputed();
+}
+async function load() {
+  if (store.kind === "cloud") return; // the live listener redraws on every change
+  entries = await store.all();
+  entries.sort((a, b) => b.mfgDate.localeCompare(a.mfgDate) || b.createdAt.localeCompare(a.createdAt));
+  refreshLists();
+  render();
+}
+
+/* ---------- Print, Excel, back up, restore ---------- */
+
+function printHTML(list, scope) {
+  const css = [...document.querySelectorAll("style")].map(s => s.textContent).join("\n");
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Sognare Log Book</title><style>${css}
+    body{background:#fff;padding:12mm} #print-area{display:block} #print-area th,#print-area td{border:1px solid #999;padding:4px 6px}
+    #print-area table{border-collapse:collapse;width:100%} #print-area .sig img{height:32px}</style></head>
+    <body onload="setTimeout(()=>print(),300)"><div id="print-area">${els.print.innerHTML}</div></body></html>`;
+}
+
+$("btn-print").addEventListener("click", async () => {
+  const list = filtered();
+  if (!list.length) { toast("No entries to print."); return; }
+  const scope = [els.month.value ? `Made ${monthName(els.month.value)}` : "All months",
+                 els.status.selectedOptions[0].text, els.search.value.trim() && `Search: ${els.search.value.trim()}`]
+                 .filter(Boolean).join(" | ");
+  els.print.innerHTML = `
+    <h1>Sognare Log Book</h1>
+    <div class="meta">${esc(scope)} | ${list.length} ${list.length === 1 ? "entry" : "entries"} | Printed ${showStamp(new Date().toISOString())}</div>
+    <table>
+      <thead><tr><th>Product</th><th>Manufacturing date</th><th>Tempering date</th><th>Lot no.</th><th>Expiry</th><th>Encoder sign</th><th>Supervisor sign</th></tr></thead>
+      <tbody>${list.slice().reverse().map(e => `<tr>
+        <td>${esc(e.product)}</td><td class="date">${showDate(e.mfgDate)}</td><td class="date">${showDate(e.temperDate)}</td>
+        <td class="lot">${esc(e.lot)}</td><td class="date">${showDate(e.expiry)}</td>
+        <td>${sigCell(e.encoder)}</td><td>${sigCell(e.supervisor)}</td></tr>`).join("")}</tbody>
+    </table>
+    <div class="foot"><span>Reviewed by (name and sign)</span><span>Date</span></div>`;
+  if (hosted) {
+    // The hosted page can't open the print box, so it saves a print-ready page that prints itself when opened.
+    await saveFile(`Sognare Log Book print ${todayISO()}.html`, printHTML(list, scope),
+      "Saved. Open the file and it prints, or choose Save as PDF.");
+  } else window.print();
+});
+
+const hosted = !!(window.claude && window.claude.use);
+async function saveFile(name, text, okMsg) {
+  if (hosted) {
+    const dl = await claude.use("downloads");
+    if (!dl) { toast("Saving files isn't available here. Open the log in a browser on a computer."); return false; }
+    try { await dl.save({ filename: name, data: text }); toast(okMsg || `${name} saved.`); return true; }
+    catch (err) {
+      if (err && err.code === "declined") return false;
+      if (err && err.code === "host_unavailable") toast("This app can't save files. Open the log in a browser to save it.");
+      else toast("The file wasn't saved. Try again.");
+      return false;
+    }
+  }
+  download(name, "application/octet-stream", text);
+  return true;
+}
+function download(name, type, text) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+
+$("btn-csv").addEventListener("click", () => {
+  const list = filtered().slice().reverse();
+  if (!list.length) { toast("No entries to export."); return; }
+  const cell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const head = ["Product", "Manufacturing date", "Tempering date", "Lot no.", "Expiry", "Encoder", "Encoder signed", "Supervisor", "Supervisor signed"];
+  const lines = list.map(e => [
+    e.product, showDate(e.mfgDate), showDate(e.temperDate), e.lot, showDate(e.expiry),
+    e.encoder.name, showStamp(e.encoder.at),
+    e.supervisor ? e.supervisor.name : "", e.supervisor ? showStamp(e.supervisor.at) : ""
+  ].map(cell).join(","));
+  // The BOM makes Excel read the file as UTF-8.
+  saveFile(`Sognare Log Book ${todayISO()}.csv`, "\ufeff" + [head.map(cell).join(","), ...lines].join("\r\n"));
+});
+
+$("btn-backup").addEventListener("click", async () => {
+  if (!entries.length) { toast("No entries to back up."); return; }
+  const ok = await saveFile(`Sognare Log Book backup ${todayISO()}.json`,
+    JSON.stringify({ app: "sognare-log-book", version: 1, exported: new Date().toISOString(), entries }, null, 1));
+  if (ok) {
+    prefs.set("last-backup", new Date().toISOString());
+    $("btn-backup").classList.remove("primary");
+    if (store && store.kind === "local") setSync("local", "Saved on this device");
+  }
+});
+
+$("btn-restore").addEventListener("click", () => $("restore-file").click());
+$("restore-file").addEventListener("change", async ev => {
+  const file = ev.target.files[0];
+  ev.target.value = "";
+  if (!file) return;
+  let data;
+  try { data = JSON.parse(await file.text()); } catch { toast(`${file.name} could not be read.`); return; }
+  if (!data || data.app !== "sognare-log-book" || !Array.isArray(data.entries)) { toast(`${file.name} is not a Sognare Log Book backup.`); return; }
+  // Merge: new entries are added, and an entry already here is replaced only when the backup copy is newer.
+  const here = new Map(entries.map(e => [e.id, e]));
+  let added = 0, updated = 0;
+  for (const e of data.entries) {
+    if (!e || !e.id || !e.lot || !e.mfgDate || !e.temperDate || !e.encoder) continue;
+    const cur = here.get(e.id);
+    if (!cur) { await putEntry(e); added++; }
+    else if ((e.updatedAt || "") > (cur.updatedAt || "")) { await putEntry(e); updated++; }
+  }
+  await load();
+  if (store.kind === "cloud") setEntries(await store.all());
+  toast(`Restored ${added} new and ${updated} updated ${added + updated === 1 ? "entry" : "entries"} from ${file.name}.`);
+});
+
+/* ---------- Start ---------- */
+
+function setSync(kind, text) {
+  const s = $("sync");
+  s.className = "sync " + kind;
+  s.textContent = text;
+}
+
+async function startLocal(note) {
+  try { db = await openDB(); }
+  catch { setSync("local", "Not saving"); toast("This browser blocked storage. Open the file in Chrome or Edge."); return; }
+  store = localStore;
+  setSync(note ? "cloud" : "local", note || "Saved on this device only");
+  await load();
+  updateComputed();
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  backupReminder();
+}
+
+// Entries live only on this device, so nudge for a backup once a week.
+function backupReminder() {
+  if (!entries.length) return;
+  const last = prefs.get("last-backup");
+  const days = last ? (Date.now() - new Date(last)) / 864e5 : Infinity;
+  if (days >= 7) {
+    setSync("local", last ? `Last backup ${Math.floor(days)} days ago` : "Not backed up yet");
+    $("btn-backup").classList.add("primary");
+  }
+}
+
+async function startCloud() {
+  const cdb = await claude.use("db");
+  if (!cdb) return startLocal("Offline copy on this device");
+  store = cloudStore(cdb);
+  setSync("", "Loading log…");
+  const slow = setTimeout(() => setSync("local", "Can't reach the log yet"), 10000);
+  store.col.onSnapshot(snap => {
+    setEntries(snap.docs.map(d => JSON.parse(JSON.stringify(d.data()))));
+    if (!snap.metadata.fromCache) { clearTimeout(slow); setSync("cloud", "Synced: phone and computer"); }
+  }, err => {
+    clearTimeout(slow);
+    setSync("local", "Lost connection. Reload the page.");
+  });
+}
+
+resetForm();
+if (hosted) startCloud(); else startLocal("Saved on this device");
+
+// Installable app: works offline once opened.
+if (!hosted && "serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  navigator.serviceWorker.register("service-worker.js").catch(() => {});
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
