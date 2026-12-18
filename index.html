@@ -1477,7 +1477,7 @@ function openSyncDialog() {
   $("sync-sub").textContent = approved
     ? `This is "${s.name || "this device"}". Entries, saved signatures and products sync with every approved device. Approve a new device only when it shows the same code as here.`
     : asking
-      ? `This device asked to join as "${s.name}". On a device that already syncs, open Sync and approve the one with this code. It keeps saving here meanwhile.`
+      ? `This device asked to join as "${s.name}". Approve it from a device that already syncs: there, press Sync, find "${s.name}" with this code and press Approve. Two new devices can't approve each other; the very first device is approved by whoever set up the log. This device keeps saving meanwhile.`
       : s ? "This device was removed from the log. It can ask to join again." 
           : "Give this tablet or phone a name, then approve it from a device that already syncs. No email or password needed. It keeps working offline and catches up when it's back online.";
   if (!$("dev-name").value && s && s.name) $("dev-name").value = s.name;
