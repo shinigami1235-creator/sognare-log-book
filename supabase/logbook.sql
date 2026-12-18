@@ -160,3 +160,26 @@ create policy "supervisor removes devices" on public.lb_devices for delete to au
   using ((select public.lb_is_supervisor()) or user_id = (select auth.uid()));
 
 update public.lb_devices set role = 'supervisor' where code = 'K29G';
+
+-- ---------- Part 4: only a supervisor device signs or unlocks (run Dec 18 2026) ----------
+-- An employee device can't add a supervisor sign, remove one, or change an entry that is signed.
+-- A blocked change is not an error (that would stall the device's sync): the server keeps its own
+-- row and marks it as changed, so the device pulls the true version back on its next sync.
+create or replace function public.lb_entries_guard() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if public.lb_is_supervisor() then return new; end if;
+  if tg_op = 'INSERT' then
+    new.supervisor := null;
+    return new;
+  end if;
+  if old.supervisor is not null or new.supervisor is not null then
+    old.synced_at := now();
+    return old;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists lb_entries_guard on public.lb_entries;
+-- runs before lb_entries_touch (triggers fire in name order)
+create trigger lb_entries_guard before insert or update on public.lb_entries for each row execute function public.lb_entries_guard();
