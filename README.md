@@ -42,10 +42,14 @@ Made 12/15/2026 and tempered 12/18/2026 gives **L-21561227**:
 
 Entries are always saved on the device first, so the app works without internet.
 
-**Sync:** press **Sync** and sign in with a staff account. Entries, saved signatures and product presets then sync through the Sognare Supabase project (tables `lb_entries`, `lb_people`, `lb_products`) with every other signed-in tablet or phone, every 30 seconds and right after each change. Offline changes wait and go up when the device is back online. If two devices change the same entry, the later change wins. Deleted entries are marked deleted, never erased, so the delete reaches every device.
+**Sync:** no email or password. On a new tablet or phone, press **Sync**, type a name for the device (like "Kitchen tablet") and press **Register this device**. It shows a 4-letter code. On any device that already syncs, open **Sync**: the new device is listed with its code. Check the codes match and press **Approve**. The Sync button shows "(1 waiting)" when a device is asking. **Remove** takes a device off; **Forget this device** takes the device you're holding off.
 
-Only accounts listed in `lb_members` can read or write the log. To add a staff account: Supabase dashboard, Authentication, Users, Add user (tick auto-confirm), then in the SQL editor run
-`insert into public.lb_members (user_id, name) select id, 'Name' from auth.users where email = 'their@email';`
+Entries, saved signatures and product presets then sync through the Sognare Supabase project (tables `lb_entries`, `lb_people`, `lb_products`) with every approved device, every 30 seconds and right after each change. Offline changes wait and go up when the device is back online. If two devices change the same entry, the later change wins. Deleted entries are marked deleted, never erased, so the delete reaches every device.
+
+Each device signs in as its own anonymous Supabase user (Authentication, Sign In / Providers: "Allow anonymous sign-ins" and "Allow new users to sign up" are on). The database rules let a device read or write the log only once its row in `lb_devices` is approved, and only an approved device can approve another. Clearing the browser's site data loses the device's key, so it has to register again.
+
+The very first device has to be approved in the Supabase SQL editor:
+`update public.lb_devices set approved = true, approved_at = now() where code = 'ABCD';`
 
 The database setup is in `supabase/logbook.sql`. Public sign-ups are switched off in the project.
 

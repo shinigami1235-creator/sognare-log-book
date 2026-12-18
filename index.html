@@ -168,6 +168,13 @@
   dialog::backdrop { background: rgb(43 28 20 / .45); }
   dialog h3 { margin: 0 0 6px; color: var(--cocoa-dark); }
   dialog .sub { margin: 0 0 12px; font-size: 13.5px; color: var(--muted); }
+  #dev-name { width: 100%; box-sizing: border-box; }
+  .code { font: 700 22px/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 3px; color: var(--cocoa); }
+  .devices { list-style: none; margin: 8px 0 12px; padding: 0; }
+  .devices li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid #eee3d6; flex-wrap: wrap; }
+  .devices li .who { flex: 1; min-width: 140px; }
+  .devices li .who small { display: block; color: var(--muted); }
+  .devices li.waiting .who { color: var(--warn); }
 
   #toast {
     position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
@@ -351,14 +358,17 @@
     <h3>Sync between devices</h3>
     <p class="sub" id="sync-sub"></p>
     <div id="sync-in">
-      <label for="sync-email">Email</label>
-      <input type="email" id="sync-email" autocomplete="username">
-      <label for="sync-pass">Password</label>
-      <input type="password" id="sync-pass" autocomplete="current-password">
+      <label for="dev-name">Name this device</label>
+      <input id="dev-name" maxlength="40" placeholder="Kitchen tablet" autocomplete="off">
+    </div>
+    <p id="dev-wait" hidden>Approval code: <span class="code" id="dev-code"></span></p>
+    <div id="dev-box" hidden>
+      <strong>Devices</strong>
+      <ul class="devices" id="dev-list"></ul>
     </div>
     <div class="form-actions">
-      <button type="submit" class="primary" id="sync-go">Sign in</button>
-      <button type="button" id="sync-out" hidden>Sign out</button>
+      <button type="submit" class="primary" id="sync-go">Register this device</button>
+      <button type="button" id="sync-out" hidden>Forget this device</button>
       <button type="button" id="sync-close">Close</button>
     </div>
   </form>
@@ -1188,7 +1198,7 @@ const SYNC_TABLES = [
 ];
 
 const Sync = {
-  session: null, busy: false, again: false, member: null, lastOk: null, t: 0,
+  session: null, busy: false, again: false, member: null, known: true, devices: [], lastOk: null, t: 0,
 
   init() {
     try { this.session = JSON.parse(localStorage.getItem("sognare-log-session") || "null"); } catch { this.session = null; }
@@ -1224,19 +1234,24 @@ const Sync = {
     this.session = {
       access_token: j.access_token, refresh_token: j.refresh_token,
       expires_at: j.expires_at || Math.floor(Date.now() / 1000) + (j.expires_in || 3600),
-      email: (j.user && j.user.email) || (this.session && this.session.email),
-      uid: (j.user && j.user.id) || (this.session && this.session.uid)
+      uid: (j.user && j.user.id) || (this.session && this.session.uid),
+      name: this.session && this.session.name, code: this.session && this.session.code
     };
     this.save();
   },
-  async signIn(email, password) {
-    const j = await this.auth("token?grant_type=password", { email, password });
-    this.keep(j);
-    this.member = null;
+  // A device gets its own anonymous account, then asks to join. An approved device lets it in.
+  async register(name) {
+    if (!this.session) this.keep(await this.auth("signup", { data: { device: name } }));
+    const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", buf = crypto.getRandomValues(new Uint8Array(4));
+    const code = [...buf].map(b => letters[b % letters.length]).join("");
+    await this.rest("lb_devices", { method: "POST", prefer: "return=minimal", body: { name, code } });
+    this.session.name = name; this.session.code = code; this.save();
+    this.member = false; this.known = true;
   },
   async signOut() {
     const t = this.session && this.session.access_token;
-    this.session = null; this.member = null; this.save();
+    if (t) await this.rest(`lb_devices?user_id=eq.${this.session.uid}`, { method: "DELETE", prefer: "return=minimal" }).catch(() => {});
+    this.session = null; this.member = null; this.devices = []; this.save(); markSyncButton();
     if (t) this.auth("logout", {}, t).catch(() => {});
     this.show();
   },
@@ -1260,7 +1275,8 @@ const Sync = {
       body: opts.body ? JSON.stringify(opts.body) : undefined
     });
     if (!res.ok) { const j = await res.json().catch(() => ({})); const e = new Error(j.message || `Error ${res.status}`); e.status = res.status; throw e; }
-    return opts.method === "POST" ? null : res.json();
+    const txt = await res.text();
+    return txt ? JSON.parse(txt) : null;
   },
 
   async waiting() {
@@ -1275,7 +1291,10 @@ const Sync = {
     if (!this.session) { setSync("local", "Saved on this device. Not syncing"); return; }
     const n = await this.waiting().catch(() => 0);
     if (!navigator.onLine) { setSync("local", n ? `Offline, ${n} waiting to sync` : "Offline"); return; }
-    if (this.member === false) { setSync("local", "This account can't use the log"); return; }
+    if (this.member === false) {
+      setSync("local", this.known ? `Waiting for approval, code ${this.session.code || "?"}` : "This device was removed. Press Sync");
+      return;
+    }
     const t = this.lastOk;
     setSync(n ? "local" : "cloud", t ? `Synced ${pad2(t.getHours())}:${pad2(t.getMinutes())}${n ? `, ${n} waiting` : ""}` : (n ? `${n} waiting to sync` : "Syncing…"));
   },
@@ -1303,11 +1322,16 @@ const Sync = {
     this.busy = true;
     let changed = false;
     try {
-      if (this.member === null) {
-        const me = await this.rest(`lb_members?select=user_id&user_id=eq.${encodeURIComponent(this.session.uid)}`);
-        this.member = me.length > 0;
+      this.member = await this.rest("rpc/lb_is_member", { method: "POST", body: {} }) === true;
+      if (!this.member) {
+        const mine = await this.rest(`lb_devices?select=code&user_id=eq.${this.session.uid}`);
+        this.known = mine.length > 0;
+        if (mine[0]) { this.session.code = mine[0].code; this.save(); }
+        this.devices = []; markSyncButton();
+        this.busy = false; await this.show(); return;
       }
-      if (!this.member) { this.busy = false; await this.show(); return; }
+      this.devices = await this.rest("lb_devices?select=user_id,name,code,approved,requested_at&order=requested_at.desc");
+      markSyncButton();
 
       for (const T of SYNC_TABLES) {
         const st = T.store();
@@ -1352,7 +1376,7 @@ const Sync = {
 
       this.lastOk = new Date();
     } catch (e) {
-      if (!this.session) toast("Signed out of sync. Press Sync to sign in again.");
+      if (!this.session) toast("This device lost its sync key. Press Sync to register it again.");
       this.show("local", navigator.onLine ? "Sync problem, will retry" : "Offline");
       this.busy = false;
       return;
@@ -1369,42 +1393,99 @@ const Sync = {
   }
 };
 
+function markSyncButton() {
+  const n = Sync.devices.filter(d => !d.approved).length;
+  $("btn-sync").classList.toggle("primary", n > 0);
+  $("btn-sync").textContent = n ? `Sync (${n} waiting)` : "Sync";
+}
+function renderDevices() {
+  const ul = $("dev-list");
+  ul.textContent = "";
+  for (const d of Sync.devices) {
+    const li = document.createElement("li");
+    li.className = d.approved ? "" : "waiting";
+    const who = document.createElement("span");
+    who.className = "who";
+    who.textContent = d.name + (d.user_id === Sync.session.uid ? " (this device)" : "");
+    const small = document.createElement("small");
+    small.textContent = d.approved ? "Approved" : `Waiting, code ${d.code}`;
+    who.append(small);
+    li.append(who);
+    if (!d.approved) {
+      const ok = document.createElement("button");
+      ok.type = "button"; ok.className = "primary"; ok.textContent = "Approve";
+      ok.addEventListener("click", async () => {
+        if (!await ask(`Approve ${d.name}?`, `Only approve it if that device shows the code ${d.code}. It will see and add to the whole log.`, "Approve")) return openSyncDialog();
+        try {
+          await Sync.rest(`lb_devices?user_id=eq.${d.user_id}`, { method: "PATCH", prefer: "return=minimal",
+            body: { approved: true, approved_by: Sync.session.uid, approved_at: new Date().toISOString() } });
+          toast(`${d.name} can sync now.`);
+        } catch (e) { toast(`Couldn't approve: ${e.message}`); }
+        await Sync.run(); openSyncDialog();
+      });
+      li.append(ok);
+    }
+    if (d.user_id !== Sync.session.uid) {
+      const rm = document.createElement("button");
+      rm.type = "button"; rm.textContent = d.approved ? "Remove" : "Decline";
+      rm.addEventListener("click", async () => {
+        if (!await ask(`Remove ${d.name}?`, "It keeps its own copy of the log but stops syncing. It can ask to join again later.", "Remove")) return openSyncDialog();
+        try { await Sync.rest(`lb_devices?user_id=eq.${d.user_id}`, { method: "DELETE", prefer: "return=minimal" }); toast(`${d.name} removed.`); }
+        catch (e) { toast(`Couldn't remove: ${e.message}`); }
+        await Sync.run(); openSyncDialog();
+      });
+      li.append(rm);
+    }
+    ul.append(li);
+  }
+}
 function openSyncDialog() {
-  const signed = !!Sync.session;
-  $("sync-in").hidden = signed;
-  $("sync-out").hidden = !signed;
-  $("sync-go").textContent = signed ? "Sync now" : "Sign in";
-  $("sync-sub").textContent = signed
-    ? `Signed in as ${Sync.session.email}. Entries, saved signatures and products sync with every device signed in to the Sognare log.`
-    : "Sign in with the staff account to share the log between tablets and phones. It keeps working offline and catches up when it's back online.";
-  $("sync-pass").value = "";
+  const s = Sync.session, approved = !!(s && Sync.member), asking = !!(s && Sync.member === false && Sync.known);
+  $("sync-in").hidden = !!s && Sync.known;
+  $("dev-wait").hidden = !asking;
+  $("dev-code").textContent = (s && s.code) || "";
+  $("dev-box").hidden = !approved;
+  $("sync-out").hidden = !s;
+  $("sync-go").textContent = approved ? "Sync now" : asking ? "Check again" : s ? "Ask to join again" : "Register this device";
+  $("sync-sub").textContent = approved
+    ? `This is "${s.name || "this device"}". Entries, saved signatures and products sync with every approved device. Approve a new device only when it shows the same code as here.`
+    : asking
+      ? `This device asked to join as "${s.name}". On a device that already syncs, open Sync and approve the one with this code. It keeps saving here meanwhile.`
+      : s ? "This device was removed from the log. It can ask to join again." 
+          : "Give this tablet or phone a name, then approve it from a device that already syncs. No email or password needed. It keeps working offline and catches up when it's back online.";
+  if (!$("dev-name").value && s && s.name) $("dev-name").value = s.name;
+  if (approved) renderDevices();
   $("sync-dialog").showModal();
 }
 $("btn-sync").addEventListener("click", openSyncDialog);
 $("sync-close").addEventListener("click", () => $("sync-dialog").close());
 $("sync-out").addEventListener("click", async () => {
   $("sync-dialog").close();
-  if (await ask("Sign out of sync?", "This device keeps its copy of the log but stops sharing changes until someone signs in again.", "Sign out")) {
+  if (await ask("Forget this device?", "It keeps its copy of the log but stops syncing. To sync again it has to be registered and approved again.", "Forget")) {
     await Sync.signOut();
-    toast("Signed out. Entries stay on this device.");
+    toast("This device stopped syncing. Entries stay here.");
   }
 });
 $("sync-form").addEventListener("submit", async ev => {
   ev.preventDefault();
-  if (Sync.session) { $("sync-dialog").close(); await Sync.run(); toast(Sync.lastOk ? "Synced." : "Couldn't sync yet."); return; }
-  const email = $("sync-email").value.trim(), pass = $("sync-pass").value;
-  if (!email || !pass) { toast("Type the email and password."); return; }
+  const s = Sync.session;
+  if (s && Sync.known) {
+    $("sync-dialog").close();
+    await Sync.run();
+    toast(Sync.member ? (Sync.lastOk ? "Synced." : "Couldn't sync yet.") : "Not approved yet.");
+    return;
+  }
+  const name = $("dev-name").value.trim();
+  if (!name) { toast("Give this device a name, like Kitchen tablet."); return; }
+  if (!navigator.onLine) { toast("Connect to the internet to register."); return; }
   $("sync-go").disabled = true;
   try {
-    await Sync.signIn(email, pass);
-    $("sync-pass").value = "";
-    $("sync-dialog").close();
-    toast("Signed in. Syncing the log…");
+    await Sync.register(name);
     await Sync.run();
-    if (Sync.member === false) toast("This account isn't on the Sognare staff list yet.");
+    if (Sync.member) { $("sync-dialog").close(); toast("Syncing the log…"); }
+    else { $("sync-dialog").close(); openSyncDialog(); }
   } catch (e) {
-    $("sync-pass").value = "";
-    toast(/invalid/i.test(e.message) ? "Wrong email or password." : `Couldn't sign in: ${e.message}`);
+    toast(/anonymous/i.test(e.message) ? "Device sign-in isn't switched on in the server yet." : `Couldn't register: ${e.message}`);
   } finally {
     $("sync-go").disabled = false;
   }

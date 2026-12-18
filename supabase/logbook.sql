@@ -97,3 +97,39 @@ grant select on public.lb_members to authenticated;
 grant select, insert, update on public.lb_entries, public.lb_people, public.lb_products to authenticated;
 revoke execute on function public.lb_is_member() from anon, public;
 grant execute on function public.lb_is_member() to authenticated;
+
+-- ---------- Devices: each tablet or phone registers itself (no email) and an approved device approves it ----------
+
+create table if not exists public.lb_devices (
+  user_id uuid primary key default auth.uid() references auth.users on delete cascade,
+  name text not null,
+  code text not null,
+  requested_at timestamptz not null default now(),
+  approved boolean not null default false,
+  approved_by uuid,
+  approved_at timestamptz
+);
+
+create or replace function public.lb_is_member() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.lb_members where user_id = auth.uid())
+      or exists (select 1 from public.lb_devices where user_id = auth.uid() and approved);
+$$;
+
+alter table public.lb_devices enable row level security;
+
+drop policy if exists "device asks to join" on public.lb_devices;
+create policy "device asks to join" on public.lb_devices for insert to authenticated
+  with check (user_id = (select auth.uid()) and approved = false);
+drop policy if exists "device sees itself, members see all" on public.lb_devices;
+create policy "device sees itself, members see all" on public.lb_devices for select to authenticated
+  using (user_id = (select auth.uid()) or (select public.lb_is_member()));
+drop policy if exists "members approve devices" on public.lb_devices;
+create policy "members approve devices" on public.lb_devices for update to authenticated
+  using ((select public.lb_is_member())) with check ((select public.lb_is_member()));
+drop policy if exists "members remove devices" on public.lb_devices;
+create policy "members remove devices" on public.lb_devices for delete to authenticated
+  using ((select public.lb_is_member()) or user_id = (select auth.uid()));
+
+revoke all on public.lb_devices from anon;
+grant select, insert, update, delete on public.lb_devices to authenticated;
