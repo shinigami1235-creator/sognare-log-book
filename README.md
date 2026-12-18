@@ -21,7 +21,7 @@ Made 09/09/2026 gives **I-20960927** (the tempering date doesn't change the lot 
 | 09 | Month made (one year on, same month) |
 | 27 | Year made plus 1 |
 
-Several products made the same day share one lot no.; that's normal. The form only warns when the same product already has that lot no. (likely a double entry). Search a lot no. to list every product in it.
+Several products made the same day share the base lot no. The first product keeps it as is (**I-20960927**); every other product made that day gets the next number on the end: **I-20960927-2**, **I-20960927-3**. Entering the same product again that day reuses its lot and shows a warning, since it's probably a double entry. The log, printout and log file list each day's lots in order (base, -2, -3). Search the base lot no. to list every product of that day.
 
 ## First time on the tablet
 

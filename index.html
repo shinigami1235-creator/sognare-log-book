@@ -619,22 +619,41 @@ function showStamp(iso) {
   return `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())}/${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
+// Several products made the same day share the base lot no. The first keeps it as is (I-20960927),
+// each other product gets the next number on the end (I-20960927-2, -3...). The same product again
+// gets its own lot back, and that is flagged as a likely double entry.
+const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+function lotSuffix(lot, base) { return lot === base ? 1 : Number(lot.slice(base.length + 1)) || 0; }
+function pickLot(mfg, product) {
+  const base = lotNo(mfg);
+  const old = editingId ? entries.find(e => e.id === editingId) : null;
+  const group = entries.filter(e => e.id !== editingId && (e.lot === base || e.lot.startsWith(base + "-")));
+  const others = [...new Set(group.filter(e => !product || !sameName(e.product, product)).map(e => e.product))];
+  if (old && old.lot.split("-").slice(0, 2).join("-") === base && product && sameName(old.product, product)) return { base, lot: old.lot, others };
+  const twin = product && group.find(e => sameName(e.product, product));
+  if (twin) return { base, lot: twin.lot, twin, others };
+  if (!group.length) return { base, lot: base, others };
+  return { base, lot: `${base}-${Math.max(...group.map(e => lotSuffix(e.lot, base))) + 1}`, others };
+}
+
+// Newest day first; within a day the lots run I-...27, I-...27-2, I-...27-3.
+function byFiling(a, b) {
+  return b.mfgDate.localeCompare(a.mfgDate)
+    || a.lot.localeCompare(b.lot, undefined, { numeric: true })
+    || (a.createdAt || "").localeCompare(b.createdAt || "");
+}
+
 function updateComputed() {
   const mfg = els.mfg.value, temper = els.temper.value;
   if (!mfg || !temper) { els.lot.textContent = "-"; els.exp.textContent = "-"; els.lotNote.textContent = ""; return null; }
   const expiry = expiryFrom(temper);
-  const lot = lotNo(mfg);
+  const { base, lot, twin, others } = pickLot(mfg, els.product.value.trim());
   els.lot.textContent = lot;
   els.exp.textContent = showDate(expiry);
-  // Several products may share one lot no. Only the same product twice in one lot looks like a double entry.
-  const same = entries.filter(e => e.lot === lot && e.id !== editingId);
-  const product = els.product.value.trim().toLowerCase();
-  const twin = product && same.find(e => e.product.trim().toLowerCase() === product);
-  const others = [...new Set(same.filter(e => e.product.trim().toLowerCase() !== product).map(e => e.product))];
   els.lotNote.classList.toggle("info", !twin);
   els.lotNote.textContent = twin
     ? `${twin.product} already has lot ${lot} (entered ${showDate(twin.createdAt ? toISO(new Date(twin.createdAt)) : twin.mfgDate)}). Check this isn't the same batch twice.`
-    : others.length ? `Shares lot ${lot} with ${others.join(", ")}. Search ${lot} to see them all.` : "";
+    : others.length ? `Same day as ${others.join(", ")}. Search ${base} to see them all.` : "";
   return { expiry, lot };
 }
 
@@ -883,7 +902,7 @@ function refreshLists() {
 
 function setEntries(list) {
   entries = list.filter(e => e && e.id && e.lot && e.mfgDate && e.encoder);
-  entries.sort((a, b) => b.mfgDate.localeCompare(a.mfgDate) || (b.createdAt || "").localeCompare(a.createdAt || ""));
+  entries.sort(byFiling);
   refreshLists();
   render();
   updateComputed();
@@ -891,7 +910,7 @@ function setEntries(list) {
 async function load() {
   if (store.kind === "cloud") return; // the live listener redraws on every change
   entries = await store.all();
-  entries.sort((a, b) => b.mfgDate.localeCompare(a.mfgDate) || b.createdAt.localeCompare(a.createdAt));
+  entries.sort(byFiling);
   refreshLists();
   render();
 }
@@ -959,7 +978,8 @@ function download(name, type, text) {
 function csvText(list) {
   const cell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const head = ["Product", "Manufacturing date", "Tempering date", "Lot no.", "Expiry", "Encoder", "Encoder signed", "Supervisor", "Supervisor signed", "Status"];
-  const lines = list.slice().sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || "")).map(e => [
+  // The file is kept in filing order: oldest day first, then lot -2, -3... within the day.
+  const lines = list.slice().sort((a, b) => a.mfgDate.localeCompare(b.mfgDate) || byFiling(a, b)).map(e => [
     e.product, showDate(e.mfgDate), showDate(e.temperDate), e.lot, showDate(e.expiry),
     e.encoder.name, showStamp(e.encoder.at),
     e.supervisor ? e.supervisor.name : "", e.supervisor ? showStamp(e.supervisor.at) : "",
