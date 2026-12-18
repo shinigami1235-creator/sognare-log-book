@@ -1,5 +1,5 @@
 // Keeps the Log Book working offline. Bump CACHE_VERSION on every change so devices pick up the new version.
-const CACHE_VERSION = "logbook-v1";
+const CACHE_VERSION = "logbook-v2";
 const FILES = [
   "./",
   "./index.html",

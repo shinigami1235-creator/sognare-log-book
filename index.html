@@ -46,14 +46,17 @@
   header .tools { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
 
   main { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 24px; padding: 20px 24px 40px; align-items: start; }
-  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+  @media (min-width: 901px) and (max-width: 1300px) { main { grid-template-columns: 320px minmax(0, 1fr); gap: 16px; padding: 16px; } }
+  @media (pointer: coarse) { button { min-height: 44px; } button.small { min-height: 40px; padding: 6px 12px; } .pad-wrap canvas { height: 160px; } }
+  dialog { max-height: 92vh; overflow: auto; }
 
   .card { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 18px; }
   .card h2 { margin: 0 0 14px; font-size: 16px; color: var(--cocoa-dark); }
 
   label { display: block; font-size: 13px; font-weight: 600; color: var(--cocoa); margin: 12px 0 4px; }
   label:first-of-type { margin-top: 0; }
-  input[type=text], input[type=date], input[type=search], select {
+  input[type=text], input[type=date], input[type=search], input[type=password], select {
     width: 100%; padding: 9px 10px; font: inherit; font-size: 16px; color: inherit; min-height: 42px;
     border: 1px solid #cdbfae; border-radius: 4px; background: #fff;
   }
@@ -77,6 +80,18 @@
   .pad-wrap canvas { display: block; width: 100%; height: 130px; touch-action: none; cursor: crosshair; }
   .pad-wrap .baseline { position: absolute; left: 14px; right: 14px; bottom: 30px; border-bottom: 1px solid #e0d4c4; pointer-events: none; }
   .pad-actions { display: flex; justify-content: flex-end; margin-top: 4px; }
+  .saved-sig { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid #cdbfae; border-radius: 4px; background: #fff; min-height: 70px; }
+  .saved-sig img { height: 50px; max-width: 60%; object-fit: contain; }
+  .saved-sig small { color: var(--muted); }
+  .pin { max-width: 160px; letter-spacing: .3em; }
+  .filestat { font-size: 13px; color: var(--muted); }
+  .filestat.ok { color: var(--ok); }
+  .filestat.warn { color: var(--warn); }
+  .people-list { list-style: none; margin: 0 0 8px; padding: 0; max-height: 40vh; overflow: auto; }
+  .people-list li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .people-list img { height: 34px; max-width: 110px; object-fit: contain; }
+  .people-list .who { flex: 1; min-width: 0; }
+  .people-list .who small { display: block; color: var(--muted); }
 
   button {
     font: inherit; font-size: 14px; padding: 8px 14px; border-radius: 4px; cursor: pointer;
@@ -110,16 +125,8 @@
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .empty { padding: 30px; text-align: center; color: var(--muted); }
 
-  /* Phones: header buttons in a row, each log entry as a card */
-  @media (max-width: 640px) {
-    header { padding: 14px 14px 12px; gap: 6px 12px; }
-    header .tools { margin-left: 0; width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-    header .tools button { padding: 8px 4px; font-size: 13px; }
-    main { padding: 14px 12px 40px; gap: 16px; }
-    .card { padding: 14px; }
-    button { min-height: 44px; }
-    button.small { min-height: 40px; padding: 6px 12px; }
-    .filters select { flex: 1 1 45%; }
+  /* Tablets held upright and phones: each log entry as a card */
+  @media (max-width: 900px) {
     .table-wrap { overflow: visible; background: none; border: 0; }
     table.log thead { display: none; }
     table.log, table.log tbody { display: block; }
@@ -130,6 +137,23 @@
     table.log td:first-child { grid-column: 1 / -1; font-weight: 600; font-size: 16px; min-width: 0; }
     table.log td:first-child::before, table.log td.row-actions::before { display: none; }
     table.log td.row-actions { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
+    .sig { min-width: 0; }
+  }
+  @media (min-width: 641px) and (max-width: 900px) {
+    table.log tbody { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+    table.log tr { margin-bottom: 0; }
+  }
+
+  /* Phones: header buttons in a row */
+  @media (max-width: 640px) {
+    header { padding: 14px 14px 12px; gap: 6px 12px; }
+    header .tools { margin-left: 0; width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    header .tools button { padding: 8px 4px; font-size: 13px; }
+    main { padding: 14px 12px 40px; gap: 16px; }
+    .card { padding: 14px; }
+    button { min-height: 44px; }
+    button.small { min-height: 40px; padding: 6px 12px; }
+    .filters select { flex: 1 1 45%; }
     .sig { min-width: 0; }
   }
 
@@ -175,7 +199,10 @@
   <h1>Sognare Log Book</h1>
   <span class="count" id="count"></span>
   <span class="sync" id="sync">Opening…</span>
+  <span class="filestat" id="filestat"></span>
   <div class="tools">
+    <button type="button" id="btn-file">Log file</button>
+    <button type="button" id="btn-people">Signatures</button>
     <button type="button" id="btn-print">Print</button>
     <button type="button" id="btn-csv">Export to Excel</button>
     <button type="button" id="btn-backup">Back up</button>
@@ -209,12 +236,20 @@
       </dl>
       <p class="note" id="lot-note"></p>
 
-      <label for="encoder">Encoder name</label>
-      <input type="text" id="encoder" required>
-
-      <label for="enc-pad">Encoder sign</label>
-      <div class="pad-wrap"><canvas id="enc-pad" width="640" height="220" tabindex="0" aria-label="Encoder signature pad"></canvas><div class="baseline"></div></div>
-      <div class="pad-actions"><button type="button" class="link" id="enc-clear">Clear</button></div>
+      <label for="enc-person">Encoder</label>
+      <select id="enc-person"></select>
+      <div id="enc-saved" hidden>
+        <label>Encoder sign</label>
+        <div class="saved-sig"><img id="enc-saved-img" alt="Saved signature"><small>Saved signature</small></div>
+        <div id="enc-pin-wrap"><label for="enc-pin">PIN</label><input type="password" id="enc-pin" class="pin" inputmode="numeric" autocomplete="off" maxlength="6"></div>
+      </div>
+      <div id="enc-manual">
+        <label for="encoder">Encoder name</label>
+        <input type="text" id="encoder">
+        <label for="enc-pad">Encoder sign</label>
+        <div class="pad-wrap"><canvas id="enc-pad" width="640" height="220" tabindex="0" aria-label="Encoder signature pad"></canvas><div class="baseline"></div></div>
+        <div class="pad-actions"><button type="button" class="link" id="enc-clear">Clear</button></div>
+      </div>
 
       <div class="form-actions">
         <button type="submit" class="primary" id="btn-save">Save entry</button>
@@ -258,14 +293,46 @@
   <form method="dialog" id="sup-form">
     <h3>Supervisor sign</h3>
     <p class="sub" id="sup-sub"></p>
-    <label for="sup-name">Supervisor name</label>
-    <input type="text" id="sup-name" required>
-    <label for="sup-pad">Signature</label>
-    <div class="pad-wrap"><canvas id="sup-pad" width="640" height="220" tabindex="0" aria-label="Supervisor signature pad"></canvas><div class="baseline"></div></div>
-    <div class="pad-actions"><button type="button" class="link" id="sup-clear">Clear</button></div>
+    <label for="sup-person">Supervisor</label>
+    <select id="sup-person"></select>
+    <div id="sup-saved" hidden>
+      <label>Signature</label>
+      <div class="saved-sig"><img id="sup-saved-img" alt="Saved signature"><small>Saved signature</small></div>
+      <div id="sup-pin-wrap"><label for="sup-pin">PIN</label><input type="password" id="sup-pin" class="pin" inputmode="numeric" autocomplete="off" maxlength="6"></div>
+    </div>
+    <div id="sup-manual">
+      <label for="sup-name">Supervisor name</label>
+      <input type="text" id="sup-name">
+      <label for="sup-pad">Signature</label>
+      <div class="pad-wrap"><canvas id="sup-pad" width="640" height="220" tabindex="0" aria-label="Supervisor signature pad"></canvas><div class="baseline"></div></div>
+      <div class="pad-actions"><button type="button" class="link" id="sup-clear">Clear</button></div>
+    </div>
     <div class="form-actions">
       <button type="submit" class="primary" value="sign">Sign entry</button>
       <button type="button" id="sup-cancel">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="people-dialog">
+  <form id="people-form">
+    <h3>Saved signatures</h3>
+    <p class="sub">Each person signs once here. After that, picking their name signs the entry. Add a PIN so nobody else can use their signature.</p>
+    <ul class="people-list" id="people-list"></ul>
+    <h3 style="margin-top:14px;font-size:15px">Add a person</h3>
+    <div class="row2">
+      <div><label for="pp-name">Name</label><input type="text" id="pp-name" autocomplete="off"></div>
+      <div><label for="pp-role">Signs as</label>
+        <select id="pp-role"><option value="encoder">Encoder</option><option value="supervisor">Supervisor</option><option value="both">Both</option></select></div>
+    </div>
+    <label for="pp-pin">PIN, 4 to 6 numbers (optional)</label>
+    <input type="password" id="pp-pin" class="pin" inputmode="numeric" autocomplete="new-password" maxlength="6">
+    <label for="pp-pad">Signature</label>
+    <div class="pad-wrap"><canvas id="pp-pad" width="640" height="220" tabindex="0" aria-label="Signature pad for the new person"></canvas><div class="baseline"></div></div>
+    <div class="pad-actions"><button type="button" class="link" id="pp-clear">Clear</button></div>
+    <div class="form-actions">
+      <button type="submit" class="primary">Save signature</button>
+      <button type="button" id="pp-close">Done</button>
     </div>
   </form>
 </dialog>
@@ -335,16 +402,21 @@ let db;
 
 function openDB() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: "id" });
+    const req = indexedDB.open(DB_NAME, 2);
+    req.onupgradeneeded = () => {
+      const d = req.result;
+      if (!d.objectStoreNames.contains(STORE)) d.createObjectStore(STORE, { keyPath: "id" });
+      if (!d.objectStoreNames.contains("people")) d.createObjectStore("people", { keyPath: "id" });
+      if (!d.objectStoreNames.contains("settings")) d.createObjectStore("settings");
+    };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
-function tx(mode, fn) {
+function tx(mode, fn, storeName = STORE) {
   return new Promise((resolve, reject) => {
-    const t = db.transaction(STORE, mode);
-    const out = fn(t.objectStore(STORE));
+    const t = db.transaction(storeName, mode);
+    const out = fn(t.objectStore(storeName));
     t.oncomplete = () => resolve(out && out.result !== undefined ? out.result : undefined);
     t.onerror = () => reject(t.error);
   });
@@ -359,6 +431,15 @@ const localStore = {
 // Online: entries live in the artifact's shared database, one document per entry,
 // so the phone and the computer see the same log, live.
 let cloud = null;
+const peopleDB = {
+  all: () => db ? tx("readonly", s => s.getAll(), "people") : Promise.resolve([]),
+  put: p => tx("readwrite", s => s.put(p), "people"),
+  del: id => tx("readwrite", s => s.delete(id), "people")
+};
+const settings = {
+  get: k => db ? tx("readonly", s => s.get(k), "settings") : Promise.resolve(undefined),
+  set: (k, v) => tx("readwrite", s => s.put(v, k), "settings")
+};
 function cloudStore(cdb) {
   const col = cdb.collection("entries");
   return {
@@ -504,6 +585,7 @@ function resetForm() {
   els.temper.value = todayISO();
   els.encoder.value = prefs.get("encoder");
   encPad.clear();
+  fillChooser("enc", "encoder");
   els.title.textContent = "New entry";
   els.save.textContent = "Save entry";
   els.cancel.hidden = true;
@@ -513,9 +595,9 @@ function resetForm() {
 els.form.addEventListener("submit", async e => {
   e.preventDefault();
   const product = els.product.value.trim();
-  const encoder = els.encoder.value.trim();
-  if (!product || !els.mfg.value || !els.temper.value || !encoder) { toast("Fill in every field."); return; }
-  if (encPad.isEmpty()) { toast("The encoder needs to sign."); return; }
+  if (!product || !els.mfg.value || !els.temper.value) { toast("Fill in the product and both dates."); return; }
+  const signer = await resolveSigner("enc", encPad, els.encoder, "encoder");
+  if (signer.error) { toast(signer.error); return; }
   if (!store) { toast("Still opening the log. Try again in a moment."); return; }
   const { expiry, lot } = updateComputed();
   const now = new Date().toISOString();
@@ -523,15 +605,17 @@ els.form.addEventListener("submit", async e => {
   const entry = {
     id: old ? old.id : newId(),
     product, mfgDate: els.mfg.value, temperDate: els.temper.value, lot, expiry,
-    encoder: { name: encoder, sig: encPad.toDataUrl(), at: now },
+    encoder: { name: signer.name, sig: signer.sig, at: now, saved: !!signer.saved },
     supervisor: null,
     createdAt: old ? old.createdAt : now,
     updatedAt: now
   };
   await putEntry(entry);
-  prefs.set("encoder", encoder);
+  prefs.set("encoder", signer.saved ? "" : signer.name);
+  prefs.set("enc-person", $("enc-person").value);
   toast(old ? `${lot} updated.` : `${lot} saved.`);
   await load();
+  writeLog(true);
   resetForm();
 });
 
@@ -549,6 +633,7 @@ function startEdit(id) {
   els.temper.value = e.temperDate;
   els.encoder.value = e.encoder.name;
   encPad.clear();
+  fillChooser("enc", "encoder");
   els.title.textContent = `Edit ${e.lot}`;
   els.save.textContent = "Save changes";
   els.cancel.hidden = false;
@@ -565,6 +650,7 @@ async function removeEntry(id) {
   if (editingId === id) resetForm();
   toast(`${e.lot} deleted.`);
   await load();
+  writeLog(true);
 }
 
 function openSign(id) {
@@ -574,21 +660,23 @@ function openSign(id) {
   els.supSub.textContent = `${e.product}, lot ${e.lot}, expiry ${showDate(e.expiry)}. The entry is locked once signed.`;
   els.supName.value = prefs.get("supervisor");
   supPad.clear();
+  fillChooser("sup", "supervisor");
   els.supDialog.showModal();
 }
 els.supForm.addEventListener("submit", async ev => {
   ev.preventDefault();
-  const name = els.supName.value.trim();
-  if (!name) { toast("Type the supervisor name."); return; }
-  if (supPad.isEmpty()) { toast("The supervisor needs to sign."); return; }
+  const signer = await resolveSigner("sup", supPad, els.supName, "supervisor");
+  if (signer.error) { toast(signer.error); return; }
   const e = entries.find(x => x.id === signingId);
-  e.supervisor = { name, sig: supPad.toDataUrl(), at: new Date().toISOString() };
+  e.supervisor = { name: signer.name, sig: signer.sig, at: new Date().toISOString(), saved: !!signer.saved };
   e.updatedAt = e.supervisor.at;
   await putEntry(e);
-  prefs.set("supervisor", name);
+  prefs.set("supervisor", signer.saved ? "" : signer.name);
+  prefs.set("sup-person", $("sup-person").value);
   els.supDialog.close();
-  toast(`${e.lot} signed by ${name}.`);
+  toast(`${e.lot} signed by ${signer.name}.`);
   await load();
+  writeLog(true);
 });
 $("sup-clear").addEventListener("click", () => supPad.clear());
 $("sup-cancel").addEventListener("click", () => els.supDialog.close());
@@ -602,6 +690,7 @@ async function unlock(id) {
   await putEntry(e);
   toast(`${e.lot} unlocked.`);
   await load();
+  writeLog(true);
 }
 
 function sigCell(s) {
@@ -744,18 +833,195 @@ function download(name, type, text) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
 
-$("btn-csv").addEventListener("click", () => {
-  const list = filtered().slice().reverse();
-  if (!list.length) { toast("No entries to export."); return; }
+// Oldest first, like a paper log book. The BOM makes Excel read the file as UTF-8.
+function csvText(list) {
   const cell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const head = ["Product", "Manufacturing date", "Tempering date", "Lot no.", "Expiry", "Encoder", "Encoder signed", "Supervisor", "Supervisor signed"];
-  const lines = list.map(e => [
+  const head = ["Product", "Manufacturing date", "Tempering date", "Lot no.", "Expiry", "Encoder", "Encoder signed", "Supervisor", "Supervisor signed", "Status"];
+  const lines = list.slice().sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || "")).map(e => [
     e.product, showDate(e.mfgDate), showDate(e.temperDate), e.lot, showDate(e.expiry),
     e.encoder.name, showStamp(e.encoder.at),
-    e.supervisor ? e.supervisor.name : "", e.supervisor ? showStamp(e.supervisor.at) : ""
+    e.supervisor ? e.supervisor.name : "", e.supervisor ? showStamp(e.supervisor.at) : "",
+    e.supervisor ? "Signed" : "Waiting for supervisor"
   ].map(cell).join(","));
-  // The BOM makes Excel read the file as UTF-8.
-  saveFile(`Sognare Log Book ${todayISO()}.csv`, "\ufeff" + [head.map(cell).join(","), ...lines].join("\r\n"));
+  return "\ufeff" + [head.map(cell).join(","), ...lines].join("\r\n") + "\r\n";
+}
+
+$("btn-csv").addEventListener("click", () => {
+  const list = filtered();
+  if (!list.length) { toast("No entries to export."); return; }
+  saveFile(`Sognare Log Book ${todayISO()}.csv`, csvText(list));
+});
+
+/* ---------- Log file: one .csv on the device that is rewritten after every change ---------- */
+
+const canLinkFile = !hosted && "showSaveFilePicker" in window;
+let logHandle = null;
+
+function fileStat(kind, text) {
+  const f = $("filestat");
+  f.className = "filestat " + kind;
+  f.textContent = text;
+}
+
+async function linkLogFile() {
+  if (!canLinkFile) {
+    toast("This browser can't keep a log file. Use Chrome or Edge, or press Export to Excel.");
+    return;
+  }
+  if (logHandle && !await ask("Change the log file?", `Entries are written to ${logHandle.name} now. Pick another file to write to instead.`, "Pick another file")) {
+    return writeLog(true);
+  }
+  try {
+    logHandle = await window.showSaveFilePicker({
+      suggestedName: "Sognare Log Book.csv",
+      types: [{ description: "Excel CSV", accept: { "text/csv": [".csv"] } }]
+    });
+  } catch (err) {
+    if (err && err.name !== "AbortError") toast("The file couldn't be linked.");
+    return;
+  }
+  await settings.set("logFile", logHandle);
+  await writeLog(true);
+}
+
+// Writes the whole log to the linked file. Needs a tap if the browser asks for permission again.
+async function writeLog(fromTap) {
+  if (!logHandle) return;
+  try {
+    let perm = await logHandle.queryPermission({ mode: "readwrite" });
+    if (perm !== "granted" && fromTap) perm = await logHandle.requestPermission({ mode: "readwrite" });
+    if (perm !== "granted") {
+      fileStat("warn", `Tap Log file to keep writing to ${logHandle.name}`);
+      $("btn-file").classList.add("primary");
+      return;
+    }
+    const w = await logHandle.createWritable();
+    await w.write(csvText(entries));
+    await w.close();
+    const t = new Date();
+    fileStat("ok", `Log file ${logHandle.name} updated ${pad2(t.getHours())}:${pad2(t.getMinutes())}`);
+    $("btn-file").classList.remove("primary");
+  } catch (err) {
+    fileStat("warn", `Couldn't write ${logHandle.name}. Tap Log file to fix.`);
+    $("btn-file").classList.add("primary");
+  }
+}
+
+async function loadLogFile() {
+  if (!canLinkFile) {
+    $("btn-file").hidden = true;
+    return;
+  }
+  try { logHandle = (await settings.get("logFile")) || null; } catch { logHandle = null; }
+  if (!logHandle) { fileStat("warn", "No log file yet. Tap Log file to pick one."); return; }
+  const perm = await logHandle.queryPermission({ mode: "readwrite" }).catch(() => "denied");
+  if (perm === "granted") fileStat("ok", `Log file ${logHandle.name}`);
+  else fileStat("warn", `Log file ${logHandle.name}: asks permission on the next save`);
+}
+
+$("btn-file").addEventListener("click", () => {
+  if (logHandle && $("btn-file").classList.contains("primary")) writeLog(true);
+  else linkLogFile();
+});
+
+/* ---------- Saved signatures ---------- */
+
+let people = [];
+const ppPad = createSignaturePad($("pp-pad"));
+
+async function hashPin(id, pin) {
+  const data = new TextEncoder().encode(id + ":" + pin);
+  const buf = await crypto.subtle.digest("SHA-256", data);
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function fillChooser(kind, role) {
+  const sel = $(kind + "-person");
+  const keep = sel.value;
+  const list = people.filter(p => p.role === role || p.role === "both").sort((a, b) => a.name.localeCompare(b.name));
+  sel.innerHTML = list.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")
+    + `<option value="">Someone else (sign by hand)</option>`;
+  const last = keep || prefs.get(kind + "-person");
+  sel.value = list.some(p => p.id === last) ? last : (list[0] ? list[0].id : "");
+  showChooser(kind);
+}
+
+function showChooser(kind) {
+  const p = people.find(x => x.id === $(kind + "-person").value);
+  $(kind + "-saved").hidden = !p;
+  $(kind + "-manual").hidden = !!p;
+  $(kind + "-pin").value = "";
+  if (p) {
+    $(kind + "-saved-img").src = p.sig;
+    $(kind + "-pin-wrap").hidden = !p.pinHash;
+  }
+}
+$("enc-person").addEventListener("change", () => showChooser("enc"));
+$("sup-person").addEventListener("change", () => showChooser("sup"));
+
+// Who is signing: a saved person (checked by PIN if they set one) or a name and a hand signature.
+async function resolveSigner(kind, pad, nameInput, role) {
+  const p = people.find(x => x.id === $(kind + "-person").value);
+  if (p) {
+    if (p.pinHash && await hashPin(p.id, $(kind + "-pin").value.trim()) !== p.pinHash) {
+      $(kind + "-pin").value = "";
+      $(kind + "-pin").focus();
+      return { error: `Wrong PIN for ${p.name}.` };
+    }
+    return { name: p.name, sig: p.sig, saved: true };
+  }
+  const name = nameInput.value.trim();
+  if (!name) return { error: `Type the ${role} name.` };
+  if (pad.isEmpty()) return { error: `The ${role} needs to sign.` };
+  return { name, sig: pad.toDataUrl() };
+}
+
+const roleName = { encoder: "Encoder", supervisor: "Supervisor", both: "Encoder and supervisor" };
+function renderPeople() {
+  $("people-list").innerHTML = people.length ? people.map(p => `<li>
+      <img src="${p.sig}" alt="Signature of ${esc(p.name)}">
+      <span class="who">${esc(p.name)}<small>${roleName[p.role] || ""}${p.pinHash ? ", PIN set" : ", no PIN"}</small></span>
+      <button type="button" class="small danger" data-del="${esc(p.id)}">Remove</button>
+    </li>`).join("") : `<li><span class="who"><small>No saved signatures yet.</small></span></li>`;
+}
+
+async function loadPeople() {
+  try { people = await peopleDB.all(); } catch { people = []; }
+  renderPeople();
+  fillChooser("enc", "encoder");
+}
+
+$("btn-people").addEventListener("click", () => {
+  renderPeople();
+  ppPad.clear();
+  $("people-dialog").showModal();
+});
+$("pp-clear").addEventListener("click", () => ppPad.clear());
+$("pp-close").addEventListener("click", () => $("people-dialog").close());
+$("people-form").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  if (!db) { toast("This browser blocked storage."); return; }
+  const name = $("pp-name").value.trim();
+  const pin = $("pp-pin").value.trim();
+  if (!name) { toast("Type the name."); return; }
+  if (pin && !/^\d{4,6}$/.test(pin)) { toast("The PIN must be 4 to 6 numbers."); return; }
+  if (ppPad.isEmpty()) { toast("Sign in the box first."); return; }
+  const id = newId();
+  const person = { id, name, role: $("pp-role").value, sig: ppPad.toDataUrl(), pinHash: pin ? await hashPin(id, pin) : "", createdAt: new Date().toISOString() };
+  await peopleDB.put(person);
+  $("pp-name").value = ""; $("pp-pin").value = ""; ppPad.clear();
+  await loadPeople();
+  toast(`${name}'s signature saved.`);
+});
+$("people-list").addEventListener("click", async ev => {
+  const b = ev.target.closest("button[data-del]");
+  if (!b) return;
+  const p = people.find(x => x.id === b.dataset.del);
+  if (!p) return;
+  $("people-dialog").close();
+  const yes = await ask(`Remove ${p.name}?`, "Entries already signed keep their signature. New entries can't use it.", "Remove");
+  if (yes) { await peopleDB.del(p.id); await loadPeople(); toast(`${p.name} removed.`); }
+  $("people-dialog").showModal();
 });
 
 $("btn-backup").addEventListener("click", async () => {
@@ -788,6 +1054,7 @@ $("restore-file").addEventListener("change", async ev => {
   }
   await load();
   if (store.kind === "cloud") setEntries(await store.all());
+  writeLog(true);
   toast(`Restored ${added} new and ${updated} updated ${added + updated === 1 ? "entry" : "entries"} from ${file.name}.`);
 });
 
@@ -800,8 +1067,7 @@ function setSync(kind, text) {
 }
 
 async function startLocal(note) {
-  try { db = await openDB(); }
-  catch { setSync("local", "Not saving"); toast("This browser blocked storage. Open the file in Chrome or Edge."); return; }
+  if (!db) { setSync("local", "Not saving"); toast("This browser blocked storage. Open the file in Chrome or Edge."); return; }
   store = localStore;
   setSync(note ? "cloud" : "local", note || "Saved on this device only");
   await load();
@@ -836,8 +1102,13 @@ async function startCloud() {
   });
 }
 
-resetForm();
-if (hosted) startCloud(); else startLocal("Saved on this device");
+(async () => {
+  try { db = await openDB(); } catch { db = null; }
+  await loadPeople();
+  resetForm();
+  if (hosted) await startCloud(); else await startLocal("Saved on this device");
+  await loadLogFile();
+})();
 
 // Installable app: works offline once opened.
 if (!hosted && "serviceWorker" in navigator && location.protocol.startsWith("http")) {
