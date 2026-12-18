@@ -133,3 +133,30 @@ create policy "members remove devices" on public.lb_devices for delete to authen
 
 revoke all on public.lb_devices from anon;
 grant select, insert, update, delete on public.lb_devices to authenticated;
+
+-- ---------- Part 3: device roles (run Dec 18 2026) ----------
+-- One or more supervisor devices approve, remove and change other devices; every other device is an employee.
+alter table public.lb_devices add column if not exists role text not null default 'employee'
+  check (role in ('employee', 'supervisor'));
+
+create or replace function public.lb_is_supervisor() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.lb_members where user_id = auth.uid())
+      or exists (select 1 from public.lb_devices where user_id = auth.uid() and approved and role = 'supervisor');
+$$;
+revoke execute on function public.lb_is_supervisor() from anon, public;
+grant execute on function public.lb_is_supervisor() to authenticated;
+
+drop policy if exists "device asks to join" on public.lb_devices;
+create policy "device asks to join" on public.lb_devices for insert to authenticated
+  with check (user_id = (select auth.uid()) and approved = false and role = 'employee');
+drop policy if exists "members approve devices" on public.lb_devices;
+drop policy if exists "supervisor manages devices" on public.lb_devices;
+create policy "supervisor manages devices" on public.lb_devices for update to authenticated
+  using ((select public.lb_is_supervisor())) with check ((select public.lb_is_supervisor()));
+drop policy if exists "members remove devices" on public.lb_devices;
+drop policy if exists "supervisor removes devices" on public.lb_devices;
+create policy "supervisor removes devices" on public.lb_devices for delete to authenticated
+  using ((select public.lb_is_supervisor()) or user_id = (select auth.uid()));
+
+update public.lb_devices set role = 'supervisor' where code = 'K29G';

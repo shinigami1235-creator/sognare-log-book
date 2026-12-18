@@ -48,7 +48,9 @@ Entries are always saved on the device first, so the app works without internet.
 
 Entries, saved signatures and product presets then sync through the Sognare Supabase project (tables `lb_entries`, `lb_people`, `lb_products`) with every approved device, every 30 seconds and right after each change. Offline changes wait and go up when the device is back online. If two devices change the same entry, the later change wins. Deleted entries are marked deleted, never erased, so the delete reaches every device.
 
-Each device signs in as its own anonymous Supabase user (Authentication, Sign In / Providers: "Allow anonymous sign-ins" and "Allow new users to sign up" are on). The database rules let a device read or write the log only once its row in `lb_devices` is approved, and only an approved device can approve another. Clearing the browser's site data loses the device's key, so it has to register again.
+Each device signs in as its own anonymous Supabase user (Authentication, Sign In / Providers: "Allow anonymous sign-ins" and "Allow new users to sign up" are on). The database rules let a device read or write the log only once its row in `lb_devices` is approved, and only an approved device can approve another. **Roles:** each approved device is a *supervisor* device or an *employee* device. Employee devices add, edit and delete unsigned entries. Only a supervisor device signs as supervisor, unlocks signed entries, and approves, removes or changes devices. A new device always joins as an employee. To hand the supervisor role to a new phone: on the old supervisor phone, open Sync, press **Make supervisor** on the new phone, then **Make employee** on the old one (or Remove it). The database enforces who can approve and change devices (`lb_is_supervisor()`).
+
+Clearing the browser's site data loses the device's key, so it has to register again.
 
 The very first device has to be approved in the Supabase SQL editor:
 `update public.lb_devices set approved = true, approved_at = now() where code = 'ABCD';`

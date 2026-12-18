@@ -76,6 +76,7 @@
   .computed .lot { font-family: Consolas, "Courier New", monospace; font-size: 16px; letter-spacing: .04em; }
   .note { font-size: 12.5px; color: var(--warn); margin: 6px 0 0; min-height: 1em; }
   .note.info { color: var(--muted); }
+  .muted { color: var(--muted); font-size: 13px; }
 
   .pad-wrap { position: relative; border: 1px solid #cdbfae; border-radius: 4px; background: #fff; }
   .pad-wrap canvas { display: block; width: 100%; height: 130px; touch-action: none; cursor: crosshair; }
@@ -735,7 +736,12 @@ async function removeEntry(id) {
   writeLog(true);
 }
 
+// A device that syncs is either the supervisor's or an employee's. Only a supervisor device signs as
+// supervisor, unlocks signed entries and approves devices. A device that doesn't sync can do everything.
+function canSupervise() { return hosted || !Sync.session || Sync.session.role === "supervisor"; }
+
 function openSign(id) {
+  if (!canSupervise()) { toast("The supervisor signs on the supervisor's phone."); return; }
   const e = entries.find(x => x.id === id);
   if (!e) return;
   signingId = id;
@@ -764,6 +770,7 @@ $("sup-clear").addEventListener("click", () => supPad.clear());
 $("sup-cancel").addEventListener("click", () => els.supDialog.close());
 
 async function unlock(id) {
+  if (!canSupervise()) return;
   const e = entries.find(x => x.id === id);
   if (!e) return;
   if (!await ask(`Unlock ${e.lot}?`, `This removes ${e.supervisor.name}'s sign. The supervisor will need to sign again.`, "Unlock")) return;
@@ -801,9 +808,10 @@ function render() {
       <td class="lot" data-l="Lot no.">${esc(e.lot)}</td>
       <td class="date" data-l="Expiry">${showDate(e.expiry)}</td>
       <td data-l="Encoder">${sigCell(e.encoder)}</td>
-      <td data-l="Supervisor">${e.supervisor ? sigCell(e.supervisor) : `<button type="button" class="small primary" data-act="sign" data-id="${esc(e.id)}">Sign</button>`}</td>
+      <td data-l="Supervisor">${e.supervisor ? sigCell(e.supervisor) : canSupervise()
+        ? `<button type="button" class="small primary" data-act="sign" data-id="${esc(e.id)}">Sign</button>` : `<span class="muted">Waiting</span>`}</td>
       <td class="row-actions">${e.supervisor
-        ? `<button type="button" class="small" data-act="unlock" data-id="${esc(e.id)}">Unlock</button>`
+        ? (canSupervise() ? `<button type="button" class="small" data-act="unlock" data-id="${esc(e.id)}">Unlock</button>` : "")
         : `<button type="button" class="small" data-act="edit" data-id="${esc(e.id)}">Edit</button>
            <button type="button" class="small danger" data-act="delete" data-id="${esc(e.id)}">Delete</button>`}</td>
     </tr>`).join("");
@@ -1262,7 +1270,7 @@ const Sync = {
       access_token: j.access_token, refresh_token: j.refresh_token,
       expires_at: j.expires_at || Math.floor(Date.now() / 1000) + (j.expires_in || 3600),
       uid: (j.user && j.user.id) || (this.session && this.session.uid),
-      name: this.session && this.session.name, code: this.session && this.session.code
+      name: this.session && this.session.name, code: this.session && this.session.code, role: this.session && this.session.role
     };
     this.save();
   },
@@ -1351,13 +1359,17 @@ const Sync = {
     try {
       this.member = await this.rest("rpc/lb_is_member", { method: "POST", body: {} }) === true;
       if (!this.member) {
+        if (this.session.role) { this.session.role = null; this.save(); render(); }
         const mine = await this.rest(`lb_devices?select=code&user_id=eq.${this.session.uid}`);
         this.known = mine.length > 0;
         if (mine[0]) { this.session.code = mine[0].code; this.save(); }
         this.devices = []; markSyncButton();
         this.busy = false; await this.show(); return;
       }
-      this.devices = await this.rest("lb_devices?select=user_id,name,code,approved,requested_at&order=requested_at.desc");
+      this.devices = await this.rest("lb_devices?select=user_id,name,code,approved,role,requested_at&order=requested_at.desc");
+      const meDev = this.devices.find(d => d.user_id === this.session.uid);
+      const role = meDev ? meDev.role : "supervisor"; // staff accounts in lb_members count as supervisors
+      if (role !== this.session.role) { this.session.role = role; this.save(); render(); }
       markSyncButton();
 
       for (const T of SYNC_TABLES) {
@@ -1421,47 +1433,64 @@ const Sync = {
 };
 
 function markSyncButton() {
-  const n = Sync.devices.filter(d => !d.approved).length;
+  const n = canSupervise() && Sync.session ? Sync.devices.filter(d => !d.approved).length : 0;
   $("btn-sync").classList.toggle("primary", n > 0);
   $("btn-sync").textContent = n ? `Sync (${n} waiting)` : "Sync";
 }
 function renderDevices() {
-  const ul = $("dev-list");
+  const ul = $("dev-list"), boss = canSupervise(), me = Sync.session.uid;
+  const supervisors = Sync.devices.filter(d => d.approved && d.role === "supervisor").length;
   ul.textContent = "";
+  const button = (label, cls, fn) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = label; if (cls) b.className = cls;
+    b.addEventListener("click", fn);
+    return b;
+  };
+  const change = async (d, body, done) => {
+    try { await Sync.rest(`lb_devices?user_id=eq.${d.user_id}`, { method: "PATCH", prefer: "return=minimal", body }); toast(done); }
+    catch (e) { toast(`Couldn't change ${d.name}: ${e.message}`); }
+    await Sync.run(); openSyncDialog();
+  };
   for (const d of Sync.devices) {
     const li = document.createElement("li");
     li.className = d.approved ? "" : "waiting";
     const who = document.createElement("span");
     who.className = "who";
-    who.textContent = d.name + (d.user_id === Sync.session.uid ? " (this device)" : "");
+    who.textContent = d.name + (d.user_id === me ? " (this device)" : "");
     const small = document.createElement("small");
-    small.textContent = d.approved ? "Approved" : `Waiting, code ${d.code}`;
+    small.textContent = d.approved ? (d.role === "supervisor" ? "Supervisor" : "Employee") : `Waiting, code ${d.code}`;
     who.append(small);
     li.append(who);
-    if (!d.approved) {
-      const ok = document.createElement("button");
-      ok.type = "button"; ok.className = "primary"; ok.textContent = "Approve";
-      ok.addEventListener("click", async () => {
-        if (!await ask(`Approve ${d.name}?`, `Only approve it if that device shows the code ${d.code}. It will see and add to the whole log.`, "Approve")) return openSyncDialog();
-        try {
-          await Sync.rest(`lb_devices?user_id=eq.${d.user_id}`, { method: "PATCH", prefer: "return=minimal",
-            body: { approved: true, approved_by: Sync.session.uid, approved_at: new Date().toISOString() } });
-          toast(`${d.name} can sync now.`);
-        } catch (e) { toast(`Couldn't approve: ${e.message}`); }
-        await Sync.run(); openSyncDialog();
-      });
-      li.append(ok);
+    if (boss && !d.approved) {
+      li.append(button("Approve", "primary", async () => {
+        if (!await ask(`Approve ${d.name}?`, `Only approve it if that device shows the code ${d.code}. It joins as an employee device: it adds entries but can't sign as supervisor.`, "Approve")) return openSyncDialog();
+        await change(d, { approved: true, approved_by: me, approved_at: new Date().toISOString(), role: "employee" }, `${d.name} can sync now.`);
+      }));
     }
-    if (d.user_id !== Sync.session.uid) {
-      const rm = document.createElement("button");
-      rm.type = "button"; rm.textContent = d.approved ? "Remove" : "Decline";
-      rm.addEventListener("click", async () => {
+    if (boss && d.approved && d.user_id !== me) {
+      const toSup = d.role !== "supervisor";
+      li.append(button(toSup ? "Make supervisor" : "Make employee", "", async () => {
+        const text = toSup
+          ? `${d.name} will sign as supervisor, unlock entries and approve devices. This device stays a supervisor until you make it an employee.`
+          : `${d.name} will only add entries.`;
+        if (!await ask(toSup ? `Make ${d.name} the supervisor's device?` : `Make ${d.name} an employee device?`, text, toSup ? "Make supervisor" : "Make employee")) return openSyncDialog();
+        await change(d, { role: toSup ? "supervisor" : "employee" }, `${d.name} is now ${toSup ? "a supervisor" : "an employee"} device.`);
+      }));
+    }
+    if (boss && d.user_id === me && supervisors > 1) {
+      li.append(button("Make employee", "", async () => {
+        if (!await ask("Make this device an employee device?", "It will stop signing as supervisor and approving devices. Another supervisor device stays in charge.", "Make employee")) return openSyncDialog();
+        await change(d, { role: "employee" }, "This device is now an employee device.");
+      }));
+    }
+    if (boss && d.user_id !== me) {
+      li.append(button(d.approved ? "Remove" : "Decline", "", async () => {
         if (!await ask(`Remove ${d.name}?`, "It keeps its own copy of the log but stops syncing. It can ask to join again later.", "Remove")) return openSyncDialog();
         try { await Sync.rest(`lb_devices?user_id=eq.${d.user_id}`, { method: "DELETE", prefer: "return=minimal" }); toast(`${d.name} removed.`); }
         catch (e) { toast(`Couldn't remove: ${e.message}`); }
         await Sync.run(); openSyncDialog();
-      });
-      li.append(rm);
+      }));
     }
     ul.append(li);
   }
@@ -1475,9 +1504,11 @@ function openSyncDialog() {
   $("sync-out").hidden = !s;
   $("sync-go").textContent = approved ? "Sync now" : asking ? "Check again" : s ? "Ask to join again" : "Register this device";
   $("sync-sub").textContent = approved
-    ? `This is "${s.name || "this device"}". Entries, saved signatures and products sync with every approved device. Approve a new device only when it shows the same code as here.`
+    ? (canSupervise()
+      ? `This is "${s.name || "this device"}", a supervisor device. Entries, saved signatures and products sync with every approved device. Approve a new device only when it shows the same code as here.`
+      : `This is "${s.name || "this device"}", an employee device. It adds entries and syncs them; the supervisor signs and approves new devices on the supervisor's phone.`)
     : asking
-      ? `This device asked to join as "${s.name}". Approve it from a device that already syncs: there, press Sync, find "${s.name}" with this code and press Approve. Two new devices can't approve each other; the very first device is approved by whoever set up the log. This device keeps saving meanwhile.`
+      ? `This device asked to join as "${s.name}". Approve it from a device that already syncs: there, press Sync, find "${s.name}" with this code and press Approve. Only the supervisor's phone can approve. This device keeps saving meanwhile.`
       : s ? "This device was removed from the log. It can ask to join again." 
           : "Give this tablet or phone a name, then approve it from a device that already syncs. No email or password needed. It keeps working offline and catches up when it's back online.";
   if (!$("dev-name").value && s && s.name) $("dev-name").value = s.name;
