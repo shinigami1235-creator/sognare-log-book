@@ -80,6 +80,13 @@
   .pad-wrap canvas { display: block; width: 100%; height: 130px; touch-action: none; cursor: crosshair; }
   .pad-wrap .baseline { position: absolute; left: 14px; right: 14px; bottom: 30px; border-bottom: 1px solid #e0d4c4; pointer-events: none; }
   .pad-actions { display: flex; justify-content: flex-end; margin-top: 4px; }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .presets:empty { display: none; }
+  .presets button { border-radius: 999px; padding: 6px 12px; font-size: 13.5px; background: #fdf8ef; border-color: #d9c3a0; min-height: 36px; }
+  .presets button.on { background: var(--cocoa); color: #fff; border-color: var(--cocoa); }
+  .presets button.x::after { content: " ✕"; color: #8b1d1d; }
+  .presets.editing button.on { background: #fdf8ef; color: var(--cocoa-dark); }
+  .presets .edit { background: none; border: 0; text-decoration: underline; color: var(--muted); }
   .saved-sig { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid #cdbfae; border-radius: 4px; background: #fff; min-height: 70px; }
   .saved-sig img { height: 50px; max-width: 60%; object-fit: contain; }
   .saved-sig small { color: var(--muted); }
@@ -218,6 +225,7 @@
       <label for="product">Product</label>
       <input type="text" id="product" list="product-list" required placeholder="Golden Cashews Gianduja Box">
       <datalist id="product-list"></datalist>
+      <div class="presets" id="presets" aria-label="Saved products"></div>
 
       <div class="row2">
         <div>
@@ -586,6 +594,7 @@ function resetForm() {
   els.encoder.value = prefs.get("encoder");
   encPad.clear();
   fillChooser("enc", "encoder");
+  if (typeof presets !== "undefined") renderPresets();
   els.title.textContent = "New entry";
   els.save.textContent = "Save entry";
   els.cancel.hidden = true;
@@ -613,6 +622,7 @@ els.form.addEventListener("submit", async e => {
   await putEntry(entry);
   prefs.set("encoder", signer.saved ? "" : signer.name);
   prefs.set("enc-person", $("enc-person").value);
+  await addPreset(product);
   toast(old ? `${lot} updated.` : `${lot} saved.`);
   await load();
   writeLog(true);
@@ -749,6 +759,56 @@ function monthName(ym) {
   const [y, m] = ym.split("-").map(Number);
   return new Date(y, m - 1, 1).toLocaleString("en-US", { month: "long", year: "numeric" });
 }
+
+/* ---------- Product presets: tap a saved product instead of typing it ---------- */
+
+let presets = [];
+let editingPresets = false;
+
+function presetOrder() {
+  const used = {};
+  for (const e of entries) used[e.product] = (used[e.product] || 0) + 1;
+  return presets.slice().sort((a, b) => (used[b] || 0) - (used[a] || 0) || a.localeCompare(b));
+}
+function renderPresets() {
+  const box = $("presets");
+  const cur = els.product.value.trim();
+  box.classList.toggle("editing", editingPresets);
+  box.innerHTML = presets.length ? presetOrder().map(p =>
+    `<button type="button" class="${!editingPresets && p === cur ? "on" : ""}${editingPresets ? " x" : ""}" data-preset="${esc(p)}">${esc(p)}</button>`
+  ).join("") + `<button type="button" class="edit" id="preset-edit">${editingPresets ? "Done" : "Edit"}</button>` : "";
+}
+async function savePresets() {
+  try { await settings.set("products", presets); } catch {}
+}
+async function loadPresets() {
+  try { presets = (await settings.get("products")) || null; } catch { presets = null; }
+  if (!presets) { // first run: start from the products already in the log
+    presets = [...new Set(entries.map(e => e.product))];
+    if (presets.length) savePresets();
+  }
+  renderPresets();
+}
+async function addPreset(name) {
+  if (!name || presets.includes(name)) return;
+  presets.push(name);
+  await savePresets();
+}
+$("presets").addEventListener("click", async ev => {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  if (b.id === "preset-edit") { editingPresets = !editingPresets; renderPresets(); return; }
+  const name = b.dataset.preset;
+  if (editingPresets) {
+    presets = presets.filter(p => p !== name);
+    await savePresets();
+    if (!presets.length) editingPresets = false;
+  } else {
+    els.product.value = name;
+  }
+  renderPresets();
+});
+els.product.addEventListener("input", renderPresets);
 
 function refreshLists() {
   const products = [...new Set(entries.map(e => e.product))].sort((a, b) => a.localeCompare(b));
@@ -1055,6 +1115,8 @@ $("restore-file").addEventListener("change", async ev => {
   await load();
   if (store.kind === "cloud") setEntries(await store.all());
   writeLog(true);
+  for (const e of data.entries) if (e && e.product) await addPreset(e.product);
+  renderPresets();
   toast(`Restored ${added} new and ${updated} updated ${added + updated === 1 ? "entry" : "entries"} from ${file.name}.`);
 });
 
@@ -1107,6 +1169,7 @@ async function startCloud() {
   await loadPeople();
   resetForm();
   if (hosted) await startCloud(); else await startLocal("Saved on this device");
+  await loadPresets();
   await loadLogFile();
 })();
 

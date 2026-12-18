@@ -28,7 +28,7 @@ Made 12/15/2026 and tempered 12/18/2026 gives **L-21561227**:
 
 ## Using it
 
-1. Type the product and both dates, pick the encoder, type their PIN if they have one, and press **Save entry**. Pick "Someone else" to type a name and sign by hand.
+1. Tap a saved product (or type a new one; it is added to the saved products when the entry is saved), check both dates, pick the encoder, type their PIN if they have one, and press **Save entry**. Pick "Someone else" to type a name and sign by hand.
 2. The supervisor presses **Sign** on the entry, picks their name (and PIN) and presses **Sign entry**. The entry locks once signed.
 3. To change a signed entry, press **Unlock** first. The supervisor then signs again.
 
