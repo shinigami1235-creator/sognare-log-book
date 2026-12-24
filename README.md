@@ -59,6 +59,10 @@ The database setup is in `supabase/logbook.sql`. Public sign-ups are switched of
 
 The Back up button still turns dark when a backup is due (every 7 days).
 
+## Sognare Sales
+
+The shop's sales and inventory program is in `sales/` and opens at https://logbook.sognarechocolates.com/sales/. See `sales/README.md`.
+
 ## Updating the app
 
 Change the files, bump `CACHE_VERSION` in `service-worker.js`, and push to `main`. GitHub Actions checks the app and only then puts it live.

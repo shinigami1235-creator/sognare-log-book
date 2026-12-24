@@ -26,12 +26,17 @@ jobs:
         with:
           node-version: 22
       - name: Files, scripts, manifest, service worker
-        run: node .github/pwa-check.mjs .
+        run: |
+          node .github/pwa-check.mjs .
+          node .github/pwa-check.mjs sales
+      - name: Sales sums and stock
+        run: node --test sales/test/logic.test.js
       - name: Open the app in a browser
         run: |
           npm install --no-save playwright@1
           npx playwright install --with-deps chromium
           node .github/smoke.mjs . index.html
+          node .github/smoke.mjs . sales/index.html
 
   deploy:
     needs: check

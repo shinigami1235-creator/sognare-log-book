@@ -1,5 +1,5 @@
 // Keeps the Log Book working offline. Bump CACHE_VERSION on every change so devices pick up the new version.
-const CACHE_VERSION = "logbook-v10";
+const CACHE_VERSION = "logbook-v11";
 const FILES = [
   "./",
   "./index.html",
@@ -14,10 +14,11 @@ self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE_VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
 
+// Sognare Sales (/sales/) shares this address, so only the Log Book's own old caches are cleared.
 self.addEventListener("activate", e => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE_VERSION).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k.startsWith("logbook-") && k !== CACHE_VERSION).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
